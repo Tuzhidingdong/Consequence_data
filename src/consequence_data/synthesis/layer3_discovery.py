@@ -170,31 +170,36 @@ def _contradiction_analysis(
         stratum_total = 0
         sequence = 0
         effect_threshold = profile.layer3_min_effect_threshold
+        paper_ids = [_paper(record) for record in ordered]
+        values = [_delta(record, metric) for record in ordered]
+        shared_maps = [_shared_key(record) for record in ordered]
+        standard_errors = [_standard_error(record, metric) for record in ordered]
         for index, left in enumerate(ordered):
-            shared_left = _shared_key(left)
-            value_a = _delta(left, metric)
+            shared_left = shared_maps[index]
+            value_a = values[index]
             if value_a is None:
                 continue
-            for right in ordered[index + 1:]:
-                if _paper(left) == _paper(right):
+            sigma_a = standard_errors[index]
+            for right_index in range(index + 1, len(ordered)):
+                right = ordered[right_index]
+                if paper_ids[index] == paper_ids[right_index]:
                     continue
-                shared_right = _shared_key(right)
+                shared_right = shared_maps[right_index]
                 overlap = sorted(
                     slot for slot in shared_left.keys() & shared_right.keys()
                     if shared_left[slot] == shared_right[slot]
                 )
                 if not overlap:
                     continue
-                value_b = _delta(right, metric)
+                value_b = values[right_index]
                 if value_b is None:
                     continue
                 difference = value_a - value_b
                 alert_type = None
-                sigma_a = _standard_error(left, metric)
-                sigma_b = _standard_error(right, metric)
                 if value_a * value_b < 0 and min(abs(value_a), abs(value_b)) >= effect_threshold:
                     alert_type = "SIGN_FLIP"
-                elif value_a * value_b > 0 and sigma_a is not None and sigma_b is not None:
+                elif value_a * value_b > 0 and sigma_a is not None and standard_errors[right_index] is not None:
+                    sigma_b = standard_errors[right_index]
                     pooled_sigma = math.sqrt(sigma_a * sigma_a + sigma_b * sigma_b)
                     if pooled_sigma > 0 and abs(difference) > 3.0 * pooled_sigma:
                         alert_type = "MAGNITUDE_OUTLIER"
