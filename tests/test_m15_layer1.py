@@ -129,6 +129,10 @@ def test_six_bundle_golden_corpus_closes_admission_outcome_contrast_and_synthesi
     assert output_paths["within_panel_contrasts"].is_file()
     assert output_paths["synthesis_markdown"].is_file()
     assert output_paths["synthesis_json"].is_file()
+    audit_text = output_paths["audit_report"].read_text(encoding="utf-8")
+    assert "Upstream conflict audit" in audit_text
+    assert "IGNORED_UPSTREAM_CONFLICT" in audit_text
+    assert "cycle_count" in audit_text
 
     with output_paths["outcomes_csv"].open("r", encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)

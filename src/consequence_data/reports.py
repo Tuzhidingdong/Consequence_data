@@ -121,6 +121,29 @@ def write_audit_report(result: RunResult, path: Path) -> None:
     lines.extend(["", "## Gate findings", "", "| Finding | Count |", "|---|---:|"])
     for code, count in sorted(result.gate_counts.items()):
         lines.append(f"| {code} | {count} |")
+    ignored_conflicts = [
+        (admission, finding)
+        for admission in result.admissions
+        for finding in admission.findings
+        if finding.code in {"IGNORED_UPSTREAM_CONFLICT", "CONFLICTING_CONDITION"}
+    ]
+    lines.extend(["", "## Upstream conflict audit", ""])
+    if ignored_conflicts:
+        lines.extend([
+            "| Bundle | Panel | Series | Finding | Detail |",
+            "|---|---|---|---|---|",
+        ])
+        for admission, finding in sorted(
+            ignored_conflicts,
+            key=lambda item: (item[0].bundle, item[0].panel_id, item[0].series_id, item[1].code, item[1].detail),
+        ):
+            detail = finding.detail.replace("|", "\\|")
+            lines.append(
+                f"| {admission.bundle} | {admission.panel_id} | {admission.series_id} "
+                f"| {finding.code} | {detail} |"
+            )
+    else:
+        lines.append("No upstream condition conflicts were encountered.")
     lines.extend(["", "## Descriptive pair classes", "", "| Class | Count |", "|---|---:|"])
     for code, count in sorted(result.contrast_counts.items()):
         lines.append(f"| {code} | {count} |")
