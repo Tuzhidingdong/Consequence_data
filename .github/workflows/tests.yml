@@ -19,3 +19,5 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Run complete test suite
         run: pytest -q
+      - name: Run 2,000-bundle production scale benchmark
+        run: python scripts/benchmark_scale.py --papers 2000 --stream-chunk-size 50 --no-tracemalloc
