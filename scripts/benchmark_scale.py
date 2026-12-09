@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import tempfile
 import threading
 import time
@@ -194,12 +195,11 @@ def main() -> int:
         cleanup = True
     corpus = root / "bundles"
     output = root / "outputs"
+    if corpus.exists():
+        shutil.rmtree(corpus)
+    if output.exists():
+        shutil.rmtree(output)
     corpus.mkdir(parents=True, exist_ok=True)
-
-    rss_sampler = _PeakRssSampler()
-    rss_sampler.start()
-    if args.tracemalloc:
-        tracemalloc.start()
     for index in range(args.papers):
         directory = corpus / f"paper_{index:05d}"
         directory.mkdir(parents=True, exist_ok=True)
@@ -208,6 +208,11 @@ def main() -> int:
             json.dumps(_bundle(index), ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
+
+    rss_sampler = _PeakRssSampler()
+    rss_sampler.start()
+    if args.tracemalloc:
+        tracemalloc.start()
 
     started = time.perf_counter()
     first = run(corpus, profile, out_dir=output, stream_chunk_size=args.stream_chunk_size)
