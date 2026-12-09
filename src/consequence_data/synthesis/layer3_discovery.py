@@ -692,7 +692,7 @@ def build_layer3_report(
     received = sorted(records, key=lambda item: (
         _paper(item), item.bundle, item.panel_id, item.series_a, item.series_b
     ))
-    alerts = detect_contradictions(received, profile)
+    alerts, contradiction_strata, total_contradiction_pairs = _contradiction_analysis(received, profile)
     graph = discover_constrained_graph(received, profile)
     ledgers = build_evidence_ledgers(received, alerts, profile)
     drafts: list[dict[str, str]] = []
@@ -702,6 +702,8 @@ def build_layer3_report(
             "profile_id": profile.profile_id,
             "evidence_ledgers": ledgers,
             "contradiction_alerts": alerts,
+        "contradiction_strata": contradiction_strata,
+        "total_contradiction_pairs": total_contradiction_pairs,
         }, ensure_ascii=False, allow_nan=False))
         for draft in hypothesis_drafter.draft(snapshot):
             drafts.append({"text": str(draft), "provenance": "LLM_INFERRED"})
@@ -728,9 +730,9 @@ def write_layer3_report(
     json_target, markdown_target = Path(json_path), Path(markdown_path)
     json_target.parent.mkdir(parents=True, exist_ok=True)
     markdown_target.parent.mkdir(parents=True, exist_ok=True)
-    json_target.write_text(
+    atomic_write_text(
+        json_target,
         json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n",
-        encoding="utf-8", newline="\n",
     )
     lines = [
         "# Layer 3 causal discovery",
