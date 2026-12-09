@@ -628,7 +628,7 @@ def write_layer3_report(
             elif edge["mark"] == "<->":
                 connector = "<-->"
             else:
-                connector = "---"
+                connector = "o--o"
             lines.append(f"  {ids[edge['source']]} {connector} {ids[edge['target']]}")
         lines.extend([chr(96) * 3, ""])
         if not graph["edges"]:
