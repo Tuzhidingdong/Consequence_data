@@ -700,6 +700,14 @@ def build_layer3_report(
     alerts, contradiction_strata, total_contradiction_pairs = _contradiction_analysis(received, profile)
     graph = discover_constrained_graph(received, profile)
     ledgers = build_evidence_ledgers(received, alerts, profile)
+    stratum_index = {
+        (item["intervention_category"], item["outcome"]): item
+        for item in contradiction_strata
+    }
+    for ledger in ledgers:
+        summary = stratum_index.get((ledger["intervention_category"], ledger["outcome"]), {})
+        ledger["contradiction_alert_count"] = int(summary.get("total_contradiction_pairs", 0))
+        ledger["contradiction_alert_retained_count"] = int(summary.get("retained_alert_count", 0))
     drafts: list[dict[str, str]] = []
     drafting_enabled = bool(profile.llm_hypothesis_drafter_enabled and hypothesis_drafter is not None)
     if drafting_enabled:
@@ -707,8 +715,8 @@ def build_layer3_report(
             "profile_id": profile.profile_id,
             "evidence_ledgers": ledgers,
             "contradiction_alerts": alerts,
-        "contradiction_strata": contradiction_strata,
-        "total_contradiction_pairs": total_contradiction_pairs,
+            "contradiction_strata": contradiction_strata,
+            "total_contradiction_pairs": total_contradiction_pairs,
         }, ensure_ascii=False, allow_nan=False))
         for draft in hypothesis_drafter.draft(snapshot):
             drafts.append({"text": str(draft), "provenance": "LLM_INFERRED"})
@@ -718,6 +726,8 @@ def build_layer3_report(
         "n_records_received": len(received),
         "n_primary_records": sum(item.control_basis in PRIMARY_CONTROL_BASES for item in received),
         "contradiction_alerts": alerts,
+        "contradiction_strata": contradiction_strata,
+        "total_contradiction_pairs": total_contradiction_pairs,
         "causal_graph": graph,
         "evidence_ledgers": ledgers,
         "llm_drafting_enabled": drafting_enabled,
@@ -809,7 +819,7 @@ def write_layer3_report(
                 f"- 95% CI: [{ledger['ci95_low']}, {ledger['ci95_high']}]",
                 f"- E-value status / point: {ledger['e_value'].get('status')} / {ledger['e_value'].get('e_value_point')}",
                 f"- Supporting / contradicting contrasts: {len(ledger['supporting_contrast_ids'])} / {len(ledger['contradicting_contrast_ids'])}",
-                f"- Contradiction alerts: {ledger['contradiction_alert_count']}",
+                f"- Contradiction alerts: {ledger['contradiction_alert_count']} total; {ledger['contradiction_alert_retained_count']} details retained",
                 f"- Missing-confounder rate: {ledger['missing_confounder_rate']:.3f}",
                 f"- Supporting IDs (n={len(ledger['supporting_contrast_ids'])}; first 10): {', '.join(ledger['supporting_contrast_ids'][:10]) or 'none'}",
                 f"- Contradicting IDs (n={len(ledger['contradicting_contrast_ids'])}; first 10): {', '.join(ledger['contradicting_contrast_ids'][:10]) or 'none'}",
