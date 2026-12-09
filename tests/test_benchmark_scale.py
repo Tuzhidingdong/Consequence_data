@@ -28,11 +28,17 @@ def test_benchmark_scale_end_to_end_smoke(tmp_path: Path) -> None:
     validation = result["validation"]
     assert result["papers"] == 12
     assert result["throughput_papers_per_s"] > 0
-    assert result["peak_memory_mb"] > 0
+    assert result["peak_rss_mb"] > 0
+    assert result["tracemalloc_peak_mb"] is None
     assert validation["layer1_file"] is True
     assert validation["layer2_file"] is True
     assert validation["layer3_file"] is True
     assert validation["layer3_graph_status"] == "OK"
-    assert validation["layer3_alerts"] > 0
+    assert validation["layer3_alerts_retained"] > 0
+    assert validation["layer3_total_contradiction_pairs"] > 0
+    assert validation["layer3_has_bidirected_edge"] is True
+    assert validation["layer3_has_undirected_edge"] is True
+    assert validation["layer2_current_density_slope_detected"] is True
+    assert validation["layer2_temperature_slope_detected"] is True
     assert validation["resume_reused_all"] is True
     assert validation["resumed_summary_matches"] is True
