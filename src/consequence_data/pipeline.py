@@ -462,26 +462,32 @@ def run(
             and previous_profile_sha == profile_sha
             and old_entry.get("sha256") == source_sha
             and isinstance(old_entry.get("series_ids"), list)
+            and isinstance(old_entry.get("series_id_occurrences"), list)
             and isinstance(old_entry.get("fanout"), list)
         )
         if metadata_reusable:
             series_ids = sorted(str(item) for item in old_entry["series_ids"])
+            series_id_occurrences = [str(item) for item in old_entry["series_id_occurrences"]]
             local_fanout = _deserialize_fanout(old_entry["fanout"])
         else:
             stats = PruneStats()
             bundle = load_bundle(path, stats=stats, include_points=False)
             partial = build_index([bundle])
             local_fanout = Counter(partial.fanout)
-            series_ids = sorted({series.series_id for _panel, series in bundle.iter_series()})
+            series_id_occurrences = [
+                series.series_id for _panel, series in bundle.iter_series()
+            ]
+            series_ids = sorted(set(series_id_occurrences))
             del bundle, stats, partial
         metadata[source] = {
             "path": path,
             "sha256": source_sha,
             "series_ids": series_ids,
+            "series_id_occurrences": series_id_occurrences,
             "fanout": _serialize_fanout(dict(local_fanout)),
         }
         source_bytes[source] = path.stat().st_size
-        id_counts.update(series_ids)
+        id_counts.update(series_id_occurrences)
         fanout.update(local_fanout)
 
     duplicate_ids = {series_id for series_id, count in id_counts.items() if count > 1}
@@ -568,6 +574,7 @@ def run(
                     if chunk_cache_path is not None and output_root is not None else None
                 ),
                 "series_ids": item["series_ids"],
+                "series_id_occurrences": item["series_id_occurrences"],
                 "fanout": item["fanout"],
                 "processed_from_cache": can_reuse,
             }
@@ -585,6 +592,13 @@ def run(
     if manifest_path is not None:
         manifest["flush_count"] += 1
         _write_json_atomic(manifest_path, manifest)
+    # Retire legacy per-paper JSON fragments after the new chunk manifest is durable.
+    if cache_dir is not None:
+        for legacy_cache in cache_dir.rglob("*.json"):
+            try:
+                legacy_cache.unlink()
+            except OSError:
+                pass
 
     admissions.sort(key=lambda item: (item.bundle, item.panel_id, item.series_id))
     contrasts.sort(key=lambda item: (item.bundle, item.panel_id, item.series_a, item.series_b))
