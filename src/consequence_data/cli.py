@@ -19,6 +19,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--bundle-glob", default=None, help="override bundle glob")
     run_parser.add_argument("--synthesis-report-json", default=None, help="override cross-paper JSON report path")
     run_parser.add_argument("--synthesis-report-markdown", default=None, help="override cross-paper Markdown report path")
+    run_parser.add_argument("--resume", action="store_true", help="reuse hash-verified per-bundle summaries")
+    run_parser.add_argument("--stream-chunk-size", type=int, default=50, help="Parquet flush batch size (rows)")
     validate_parser = sub.add_parser("validate", help="validate a profile file")
     validate_parser.add_argument("--profile", required=True, help="profile YAML")
     return parser
@@ -30,12 +32,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.command == "validate":
         print(f"profile OK: {profile.profile_id}")
         return 0
-    result = run(arguments.input_dir, profile, bundle_glob=arguments.bundle_glob)
+    if arguments.stream_chunk_size < 1:
+        raise SystemExit("--stream-chunk-size must be >= 1")
+    result = run(
+        arguments.input_dir, profile, bundle_glob=arguments.bundle_glob,
+        resume=arguments.resume, out_dir=arguments.out_dir,
+    )
     paths = write_outputs(
         result,
         arguments.out_dir,
         synthesis_json=arguments.synthesis_report_json,
         synthesis_markdown=arguments.synthesis_report_markdown,
+        stream_chunk_size=arguments.stream_chunk_size,
     )
     print("Consequence_data run complete")
     for key, value in result.summary().items():

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import math
+from dataclasses import replace
+
 from consequence_data.contrast import WithinPanelContrastRecord
 from consequence_data.synthesis.layer2_causal import build_layer2_report
 
@@ -80,3 +83,21 @@ def test_layer2_fails_closed_below_independent_paper_threshold() -> None:
     assert item["status"] == "INSUFFICIENT_SAMPLE_FOR_LAYER2"
     assert item["e_value_sensitivity"]["status"] == "INSUFFICIENT_SAMPLE_FOR_LAYER2"
     assert item["effect_modifier_analysis"]["reaction_time"]["status"] == "INSUFFICIENT_SAMPLE_FOR_LAYER2"
+
+
+def test_layer2_bounds_degenerate_low_variance_effects() -> None:
+    records = []
+    for index in range(3):
+        base = _record(index)
+        item = dict(base.outcome_deltas["outcome"])
+        item["control_dispersion"] = 0.0
+        item["treatment_dispersion"] = 0.0
+        records.append(replace(base, outcome_deltas={"outcome": item}))
+    report = build_layer2_report(records, _profile())
+    sensitivity = report["analyses"][0]["e_value_sensitivity"]
+    assert sensitivity["status"] == "DEGENERATE_LOW_VARIANCE"
+    assert sensitivity["n_degenerate_records"] == 3
+    assert sensitivity["diagnostics"]
+    assert math.isfinite(sensitivity["weighted_mean_hedges_g"])
+    assert abs(sensitivity["weighted_mean_hedges_g"]) <= 10.0
+    assert math.isfinite(sensitivity["e_value_point"])

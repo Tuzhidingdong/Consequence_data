@@ -42,3 +42,22 @@ Optional overrides for the two cross-paper report paths:
     consequence run --input-dir <bundle_dir> --profile profiles/azib_ce_v1.yaml --out-dir <out_dir> --synthesis-report-json <path> --synthesis-report-markdown <path>
 
 The run writes the ingestion audit, wide deterministic outcomes CSV and Parquet, descriptive within-panel evidence, signed within-panel contrast JSON, and Layer 1 cross-paper Markdown/JSON reports.
+
+
+## Layer 2 and Layer 3 synthesis
+
+Layer 2 writes \`layer2_causal_analysis.md\` and \`layer2_causal_analysis.json\`. Standardized effects are bounded at an absolute value of 10; near-zero pooled variance or a clipped effect is explicitly reported as \`DEGENERATE_LOW_VARIANCE\` with a diagnostic. Modifier slots and graph tiers are declared in Profile YAML.
+
+Layer 3 writes \`layer3_causal_discovery.md\` and \`layer3_causal_discovery.json\`. It contains cross-paper sign-flip / magnitude-outlier alerts, a tier-constrained deterministic FCI-lite association graph, and an evidence-bound ledger with contrast identifiers and source provenance. Graph discovery is fail-closed below \`min_papers_for_layer3\` (default 10). Missing and suspect values remain missing; they are never zero-filled. Optional hypothesis drafting is disabled by default and any adapter output is tagged \`LLM_INFERRED\`.
+
+## Streaming and resume
+
+Run with bounded Parquet flush batches:
+
+    consequence run --input-dir <bundle_dir> --profile profiles/azib_ce_v1.yaml --out-dir <out_dir> --stream-chunk-size 50
+
+The pipeline processes one bundle at a time and stores only compact per-paper summaries after its point arrays are released. It maintains \`run_manifest.json\` and a \`bundle_cache/\` directory under the output directory. Resume skips unchanged, hash-verified bundle summaries and re-aggregates Layer 1/2/3:
+
+    consequence run --input-dir <bundle_dir> --profile profiles/azib_ce_v1.yaml --out-dir <out_dir> --resume --stream-chunk-size 50
+
+A source SHA256 or Profile change invalidates the relevant cache entry. Changes to the corpus-wide duplicate-series identity set also reprocess affected papers.

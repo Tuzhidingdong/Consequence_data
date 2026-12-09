@@ -80,14 +80,44 @@ def write_outcomes_csv(result: RunResult, path: Path) -> None:
         writer.writerows(rows)
 
 
-def write_outcomes_parquet(result: RunResult, csv_path: Path, parquet_path: Path) -> None:
-    """Write the same wide row model as CSV to Parquet."""
-    import pyarrow.csv as pacsv
+def write_outcomes_parquet(
+    result: RunResult,
+    csv_path: Path,
+    parquet_path: Path,
+    *,
+    chunk_size: int = 50,
+) -> None:
+    """Convert CSV rows to Parquet in bounded row batches."""
+    import csv
+    import pyarrow as pa
     import pyarrow.parquet as pq
 
-    table = pacsv.read_csv(csv_path)
+    if chunk_size < 1:
+        raise ValueError("chunk_size must be >= 1")
     parquet_path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, parquet_path, compression="zstd", use_dictionary=False)
+    writer = None
+    batch: list[dict[str, str]] = []
+    with csv_path.open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        for row in reader:
+            batch.append(dict(row))
+            if len(batch) >= chunk_size:
+                table = pa.Table.from_pylist(batch)
+                if writer is None:
+                    writer = pq.ParquetWriter(parquet_path, table.schema, compression="zstd", use_dictionary=False)
+                writer.write_table(table)
+                batch.clear()
+        if batch:
+            table = pa.Table.from_pylist(batch)
+            if writer is None:
+                writer = pq.ParquetWriter(parquet_path, table.schema, compression="zstd", use_dictionary=False)
+            writer.write_table(table)
+    if writer is None:
+        import pyarrow.csv as pacsv
+        table = pacsv.read_csv(csv_path)
+        pq.write_table(table, parquet_path, compression="zstd", use_dictionary=False)
+    else:
+        writer.close()
 
 
 def write_within_panel_contrasts(result: RunResult, path: Path) -> None:
@@ -105,7 +135,7 @@ def write_audit_report(result: RunResult, path: Path) -> None:
         f"- Bundles: {len(result.bundles)}",
         f"- Panels: {sum(bundle.panel_count for bundle in result.bundles)}",
         f"- Series: {len(result.admissions)}",
-        f"- Points: {sum(bundle.point_count for bundle in result.bundles)}",
+        f"- Points: {result.points_processed}",
         f"- Outcome values: {len(result.outcomes)}",
         f"- Signed within-panel records: {len(result.within_panel_contrasts)}",
         f"- Input bytes (read-only): {result.corpus.total_bytes:,}", "",

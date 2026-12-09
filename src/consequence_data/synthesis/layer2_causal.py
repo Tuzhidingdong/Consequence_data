@@ -20,6 +20,8 @@ from .meta_layer1 import PRIMARY_CONTROL_BASES
 
 
 MIN_INDEPENDENT_PAPERS = 3
+MAX_STANDARDIZED_EFFECT = 10.0
+MIN_POOLED_VARIANCE = 1e-12
 
 
 def _paper(record: WithinPanelContrastRecord) -> str:
@@ -84,37 +86,50 @@ def _hedges_g(record: WithinPanelContrastRecord, metric: str) -> dict[str, Any] 
     if delta is None or sd_t is None or sd_c is None or degrees <= 1:
         return None
     pooled_variance = ((n_t - 1) * sd_t * sd_t + (n_c - 1) * sd_c * sd_c) / degrees
-    if not math.isfinite(pooled_variance) or pooled_variance <= 1e-15:
-        return None
-    pooled_sd = math.sqrt(pooled_variance)
+    degenerate = not math.isfinite(pooled_variance) or pooled_variance <= MIN_POOLED_VARIANCE
+    pooled_sd = math.sqrt(max(0.0, pooled_variance)) if math.isfinite(pooled_variance) else 0.0
     correction = 1.0 - 3.0 / (4.0 * degrees - 1.0)
-    effect = delta / pooled_sd * correction
-    variance = (n_t + n_c) / (n_t * n_c) + effect * effect / (2.0 * degrees)
+    if degenerate:
+        raw_effect = math.copysign(MAX_STANDARDIZED_EFFECT, delta) if delta != 0.0 else 0.0
+        diagnostic = "Pooled variance is at or below the numerical safety floor; standardized effect clipped."
+    else:
+        raw_effect = delta / pooled_sd * correction
+        diagnostic = None
+    if not math.isfinite(raw_effect) or abs(raw_effect) > MAX_STANDARDIZED_EFFECT:
+        raw_effect = math.copysign(MAX_STANDARDIZED_EFFECT, raw_effect if math.isfinite(raw_effect) else delta)
+        degenerate = True
+        diagnostic = "Absolute standardized effect exceeded the numerical safety limit and was clipped."
+    variance = (n_t + n_c) / (n_t * n_c) + raw_effect * raw_effect / (2.0 * degrees)
     return {
         "paper": _paper(record),
-        "value": effect,
-        "weight": 1.0 / max(variance, 1e-12),
+        "value": raw_effect,
+        "weight": 1.0 if degenerate else 1.0 / max(variance, 1e-12),
         "n_treatment": n_t,
         "n_control": n_c,
         "pooled_sd": pooled_sd,
+        "status": "DEGENERATE_LOW_VARIANCE" if degenerate else "OK",
+        "diagnostic": diagnostic,
     }
 
 
 def _e_value(effect: float) -> float:
     """Convert |Hedges g| to an approximate RR, then calculate the E-value."""
-    log_rr = min(abs(effect) * math.sqrt(3.0) / math.pi, math.log(1e8))
+    log_rr = min(min(abs(effect), MAX_STANDARDIZED_EFFECT) * math.sqrt(3.0) / math.pi, math.log(1e8))
     rr = math.exp(log_rr)
     return rr + math.sqrt(max(0.0, rr * (rr - 1.0)))
 
 
 def _e_value_analysis(records: list[WithinPanelContrastRecord], metric: str) -> dict[str, Any]:
     rows = [item for record in records if (item := _hedges_g(record, metric)) is not None]
+    degenerate_rows = [row for row in rows if row.get("status") == "DEGENERATE_LOW_VARIANCE"]
     papers = {row["paper"] for row in rows}
     if len(papers) < MIN_INDEPENDENT_PAPERS or len(rows) < MIN_INDEPENDENT_PAPERS:
         return {
-            "status": "INSUFFICIENT_SAMPLE_FOR_LAYER2",
+            "status": "DEGENERATE_LOW_VARIANCE" if degenerate_rows else "INSUFFICIENT_SAMPLE_FOR_LAYER2",
             "effect_measure": "Hedges_g",
             "conversion": "RR ≈ exp(|g| × sqrt(3) / pi)",
+            "n_degenerate_records": len(degenerate_rows),
+            "diagnostics": [row["diagnostic"] for row in degenerate_rows if row.get("diagnostic")],
             "n_usable_records": len(rows),
             "n_independent_papers": len(papers),
             "e_value_point": None,
@@ -140,8 +155,10 @@ def _e_value_analysis(records: list[WithinPanelContrastRecord], metric: str) -> 
     else:
         closest_to_null = high
     return {
-        "status": "OK",
+        "status": "DEGENERATE_LOW_VARIANCE" if degenerate_rows else "OK",
         "effect_measure": "cluster_robust_Hedges_g",
+        "n_degenerate_records": len(degenerate_rows),
+        "diagnostics": [row["diagnostic"] for row in degenerate_rows if row.get("diagnostic")],
         "approximate_rr_conversion": "RR ≈ exp(|g| × sqrt(3) / pi)",
         "weighted_mean_hedges_g": mean,
         "cluster_robust_se": se,

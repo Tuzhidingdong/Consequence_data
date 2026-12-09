@@ -87,6 +87,11 @@ class SynthesisPolicy(ProfileModel):
     stratify_shared_control_slots: list[str] = Field(default_factory=list)
 
 
+class CausalTier(ProfileModel):
+    tier: int
+    variables: list[str] = Field(default_factory=list)
+
+
 class OutputPolicy(ProfileModel):
     audit_report: str = "ingestion_audit_report.md"
     outcomes_csv: str = "deterministic_outcomes.csv"
@@ -97,6 +102,8 @@ class OutputPolicy(ProfileModel):
     synthesis_report_json: str = "cross_paper_synthesis_report.json"
     layer2_report_markdown: str = "layer2_causal_analysis.md"
     layer2_report_json: str = "layer2_causal_analysis.json"
+    layer3_report_markdown: str = "layer3_causal_discovery.md"
+    layer3_report_json: str = "layer3_causal_discovery.json"
 
 
 class Profile(ProfileModel):
@@ -113,6 +120,13 @@ class Profile(ProfileModel):
     normalization: NormalizationPolicy = Field(default_factory=NormalizationPolicy)
     synthesis: SynthesisPolicy = Field(default_factory=SynthesisPolicy)
     effect_modifiers: list[EffectModifier] = Field(default_factory=list)
+    causal_tiers: list[CausalTier] = Field(default_factory=list)
+    min_papers_for_layer3: int = 10
+    layer3_min_effect_threshold: float = 0.1
+    layer3_missing_confounder_threshold: float = 0.5
+    layer3_ci_alpha: float = 0.05
+    layer3_min_pair_observations: int = 6
+    llm_hypothesis_drafter_enabled: bool = False
     outputs: OutputPolicy = Field(default_factory=OutputPolicy)
 
 

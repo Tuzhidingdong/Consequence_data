@@ -1,0 +1,638 @@
+"""Deterministic discovery summaries over admitted within-panel contrasts.
+
+This module deliberately operates on generic record fields. Profile-declared
+tiers and modifiers supply the scientific vocabulary; absent observations stay
+missing and are never encoded as numeric zero.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Iterable, Protocol
+
+import numpy as np
+from scipy.stats import t as student_t
+
+from ..config import Profile
+from ..contrast import WithinPanelContrastRecord
+from .layer2_causal import _e_value_analysis
+from .meta_layer1 import PRIMARY_CONTROL_BASES
+
+
+class HypothesisDrafter(Protocol):
+    """Optional read-only adapter; returned text never alters numeric evidence."""
+
+    def draft(self, evidence_snapshot: dict[str, Any]) -> list[str]: ...
+
+
+def _paper(record: WithinPanelContrastRecord) -> str:
+    return record.paper_id or record.bundle
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _delta(record: WithinPanelContrastRecord, metric: str) -> float | None:
+    return _finite(record.outcome_deltas.get(metric, {}).get("delta_y"))
+
+
+def _contrast_id(record: WithinPanelContrastRecord, metric: str | None = None) -> str:
+    payload = [
+        _paper(record), record.panel_id, record.control_series_id,
+        record.treatment_series_id, metric,
+    ]
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return "ctr_" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
+
+
+def _shared_key(record: WithinPanelContrastRecord) -> dict[str, tuple[str, str]]:
+    return {
+        slot: (value, unit)
+        for slot, status, value, unit, _level in record.shared_controls
+        if status == "REPORTED"
+    }
+
+
+def _hidden_slots(
+    left: WithinPanelContrastRecord,
+    right: WithinPanelContrastRecord,
+    profile: Profile,
+) -> list[dict[str, str]]:
+    a, b = dict(left.confounder_statuses), dict(right.confounder_statuses)
+    shared_a, shared_b = _shared_key(left), _shared_key(right)
+    hidden = []
+    for slot in sorted(profile.synthesis.core_confounder_slots):
+        status_a, status_b = a.get(slot, "NOT_REPORTED"), b.get(slot, "NOT_REPORTED")
+        same_reported_value = (
+            status_a == status_b == "REPORTED"
+            and slot in shared_a and slot in shared_b
+            and shared_a[slot] == shared_b[slot]
+        )
+        if not same_reported_value:
+            hidden.append({
+                "slot": slot,
+                "left_status": status_a,
+                "right_status": status_b,
+                "candidate_reason": (
+                    "NOT_REPORTED_OR_SUSPECT"
+                    if status_a in {"NOT_REPORTED", "SUSPECT_OVERBINDING"}
+                    or status_b in {"NOT_REPORTED", "SUSPECT_OVERBINDING"}
+                    else "NOT_SHARED_OR_DIFFERENT"
+                ),
+            })
+    return hidden
+
+
+def _standard_error(record: WithinPanelContrastRecord, metric: str) -> float | None:
+    item = record.outcome_deltas.get(metric, {})
+    sd_t = _finite(item.get("treatment_dispersion"))
+    sd_c = _finite(item.get("control_dispersion"))
+    n_t = max(1, int(item.get("treatment_n") or 1))
+    n_c = max(1, int(item.get("control_n") or 1))
+    if sd_t is None or sd_c is None:
+        return None
+    variance = sd_t * sd_t / n_t + sd_c * sd_c / n_c
+    return math.sqrt(variance) if math.isfinite(variance) and variance > 0 else None
+
+
+def detect_contradictions(
+    records: Iterable[WithinPanelContrastRecord],
+    profile: Profile,
+) -> list[dict[str, Any]]:
+    """Find cross-paper sign flips and same-direction magnitude outliers."""
+    primary = [
+        item for item in records
+        if item.control_basis in PRIMARY_CONTROL_BASES
+        and item.control_series_id is not None
+        and item.treatment_series_id is not None
+    ]
+    ordered = sorted(primary, key=lambda item: (
+        item.intervention_category or "", _paper(item), item.panel_id,
+        item.control_series_id or "", item.treatment_series_id or "",
+    ))
+    alerts: list[dict[str, Any]] = []
+    for index, left in enumerate(ordered):
+        for right in ordered[index + 1:]:
+            category = left.intervention_category or "UNCLASSIFIED"
+            if category != (right.intervention_category or "UNCLASSIFIED"):
+                continue
+            if _paper(left) == _paper(right):
+                continue
+            if not (_shared_key(left).keys() & _shared_key(right).keys()):
+                continue
+            metrics = sorted(set(left.outcome_deltas) & set(right.outcome_deltas))
+            for metric in metrics:
+                value_a, value_b = _delta(left, metric), _delta(right, metric)
+                if value_a is None or value_b is None:
+                    continue
+                difference = value_a - value_b
+                effect_threshold = profile.layer3_min_effect_threshold
+                alert_type = None
+                sigma_a, sigma_b = _standard_error(left, metric), _standard_error(right, metric)
+                if value_a * value_b < 0 and min(abs(value_a), abs(value_b)) >= effect_threshold:
+                    alert_type = "SIGN_FLIP"
+                elif value_a * value_b > 0 and sigma_a is not None and sigma_b is not None:
+                    pooled_sigma = math.sqrt(sigma_a * sigma_a + sigma_b * sigma_b)
+                    if pooled_sigma > 0 and abs(difference) > 3.0 * pooled_sigma:
+                        alert_type = "MAGNITUDE_OUTLIER"
+                if alert_type is None:
+                    continue
+                alerts.append({
+                    "alert_id": "alert_" + hashlib.sha256(
+                        f"{_contrast_id(left, metric)}|{_contrast_id(right, metric)}|{alert_type}".encode("utf-8")
+                    ).hexdigest()[:16],
+                    "type": alert_type,
+                    "intervention_category": category,
+                    "outcome": metric,
+                    "left": {
+                        "contrast_id": _contrast_id(left, metric),
+                        "paper_id": _paper(left),
+                        "panel_id": left.panel_id,
+                        "control_series": left.control_series_id,
+                        "treatment_series": left.treatment_series_id,
+                        "delta_y": value_a,
+                    },
+                    "right": {
+                        "contrast_id": _contrast_id(right, metric),
+                        "paper_id": _paper(right),
+                        "panel_id": right.panel_id,
+                        "control_series": right.control_series_id,
+                        "treatment_series": right.treatment_series_id,
+                        "delta_y": value_b,
+                    },
+                    "delta_y_difference_left_minus_right": difference,
+                    "candidate_hidden_confounders": _hidden_slots(left, right, profile),
+                    "shared_control_overlap": sorted(_shared_key(left).keys() & _shared_key(right).keys()),
+                    "diagnostic": (
+                        "Opposite signed effects both exceed the configured minimum magnitude."
+                        if alert_type == "SIGN_FLIP"
+                        else "Same-direction effects differ by more than three combined standard errors."
+                    ),
+                })
+    return sorted(alerts, key=lambda item: (
+        item["intervention_category"], item["outcome"], item["type"],
+        item["left"]["paper_id"], item["right"]["paper_id"],
+    ))
+
+
+def _weighted_summary(
+    records: list[WithinPanelContrastRecord], metric: str
+) -> dict[str, Any]:
+    rows = []
+    for record in records:
+        value = _delta(record, metric)
+        if value is None:
+            continue
+        item = record.outcome_deltas.get(metric, {})
+        n_t = max(1, int(item.get("treatment_n") or 1))
+        n_c = max(1, int(item.get("control_n") or 1))
+        sd_t = _finite(item.get("treatment_dispersion"))
+        sd_c = _finite(item.get("control_dispersion"))
+        variance = (
+            sd_t * sd_t / n_t + sd_c * sd_c / n_c
+            if sd_t is not None and sd_c is not None else 0.0
+        )
+        weight = min(1e12, 1.0 / variance) if variance > 1e-15 and math.isfinite(variance) else 1.0
+        rows.append((_paper(record), value, weight))
+    if not rows:
+        return {
+            "n_contrasts": 0, "n_independent_papers": 0,
+            "weighted_mean_delta_y": None, "cluster_robust_se": None,
+            "ci95_low": None, "ci95_high": None,
+        }
+    total = sum(item[2] for item in rows)
+    mean = sum(value * weight for _paper_id, value, weight in rows) / total
+    scores: dict[str, float] = defaultdict(float)
+    for paper_id, value, weight in rows:
+        scores[paper_id] += weight * (value - mean)
+    count = len(scores)
+    se = None if count < 2 else math.sqrt(
+        max(0.0, count / (count - 1) * sum(score * score for score in scores.values()) / (total * total))
+    )
+    return {
+        "n_contrasts": len(rows),
+        "n_independent_papers": count,
+        "weighted_mean_delta_y": mean,
+        "cluster_robust_se": se,
+        "ci95_low": None if se is None else mean - 1.96 * se,
+        "ci95_high": None if se is None else mean + 1.96 * se,
+    }
+
+
+def _missing_rate(records: list[WithinPanelContrastRecord], profile: Profile) -> float:
+    slots = profile.synthesis.core_confounder_slots
+    denominator = len(records) * len(slots)
+    if denominator == 0:
+        return 0.0
+    missing = 0
+    for record in records:
+        statuses = dict(record.confounder_statuses)
+        missing += sum(
+            statuses.get(slot, "NOT_REPORTED") in {"NOT_REPORTED", "SUSPECT_OVERBINDING"}
+            for slot in slots
+        )
+    return missing / denominator
+
+
+def build_evidence_ledgers(
+    records: Iterable[WithinPanelContrastRecord],
+    alerts: list[dict[str, Any]],
+    profile: Profile,
+) -> list[dict[str, Any]]:
+    """Create traceable ledgers for each intervention-category/outcome pair."""
+    primary = [item for item in records if item.control_basis in PRIMARY_CONTROL_BASES]
+    grouped: dict[tuple[str, str], list[WithinPanelContrastRecord]] = defaultdict(list)
+    for record in primary:
+        category = record.intervention_category or "UNCLASSIFIED"
+        for metric, item in record.outcome_deltas.items():
+            if _finite(item.get("delta_y")) is not None:
+                grouped[(category, metric)].append(record)
+    ledgers = []
+    for (category, metric), members in sorted(grouped.items()):
+        spec = profile.outcomes.get(metric)
+        support_sign = spec.support_sign if spec else "positive"
+        supporting, contradicting = [], []
+        for record in members:
+            value = _delta(record, metric)
+            if value is None or value == 0:
+                continue
+            identifier = _contrast_id(record, metric)
+            if (value > 0 and support_sign == "positive") or (value < 0 and support_sign == "negative"):
+                supporting.append(identifier)
+            else:
+                contradicting.append(identifier)
+        related_alerts = [
+            item for item in alerts
+            if item["intervention_category"] == category and item["outcome"] == metric
+        ]
+        summary = _weighted_summary(members, metric)
+        ledgers.append({
+            "intervention_category": category,
+            "outcome": metric,
+            **summary,
+            "supporting_contrast_ids": sorted(set(supporting)),
+            "contradicting_contrast_ids": sorted(set(contradicting)),
+            "contradiction_alert_count": len(related_alerts),
+            "contradiction_alert_ids": [item["alert_id"] for item in related_alerts],
+            "missing_confounder_rate": _missing_rate(members, profile),
+            "e_value": _e_value_analysis(members, metric),
+            "provenance": [
+                {
+                    "contrast_id": _contrast_id(record, metric),
+                    "paper_id": _paper(record),
+                    "panel_id": record.panel_id,
+                    "control_series": record.control_series_id,
+                    "treatment_series": record.treatment_series_id,
+                }
+                for record in sorted(members, key=lambda item: (
+                    _paper(item), item.panel_id, item.control_series_id or "", item.treatment_series_id or ""
+                ))
+            ],
+        })
+    return ledgers
+
+
+def _expand_tier_variables(profile: Profile, available: set[str]) -> dict[str, int]:
+    if profile.causal_tiers:
+        tiers = profile.causal_tiers
+    else:
+        tiers = []
+        tiers.append(type("Tier", (), {"tier": 0, "variables": ["intervention_category"]})())
+        tiers.append(type("Tier", (), {"tier": 1, "variables": [item.slot for item in profile.effect_modifiers]})())
+        tiers.append(type("Tier", (), {"tier": 2, "variables": sorted(
+            {f"outcome:{name}" for name in profile.outcomes}
+        )})())
+    result: dict[str, int] = {}
+    for tier in tiers:
+        for variable in tier.variables:
+            if variable in {"intervention", "interventions"}:
+                matches = [name for name in available if name.startswith("intervention_category=")]
+            elif variable in {"outcome", "outcomes"}:
+                matches = [name for name in available if name.startswith("outcome:")]
+            else:
+                matches = [
+                    name for name in available
+                    if name == variable or name.startswith(variable + "=")
+                    or name == "outcome:" + variable
+                ]
+            for name in matches:
+                result[name] = int(tier.tier)
+    return result
+
+
+def _build_nodes(
+    records: list[WithinPanelContrastRecord], profile: Profile
+) -> tuple[dict[str, list[float | None]], dict[str, int]]:
+    raw: dict[str, list[Any]] = {}
+    kinds: dict[str, str] = {}
+    categories: dict[str, set[str]] = defaultdict(set)
+    raw["intervention_category"] = []
+    kinds["intervention_category"] = "categorical"
+    for modifier in profile.effect_modifiers:
+        raw[modifier.slot] = []
+        kinds[modifier.slot] = modifier.kind
+    for record in records:
+        raw["intervention_category"].append(record.intervention_category)
+        for modifier in profile.effect_modifiers:
+            entry = record.effect_modifier_values.get(modifier.slot, {})
+            value = entry.get("value") if entry.get("status") == "REPORTED" else None
+            raw[modifier.slot].append(value)
+    for metric in sorted({metric for record in records for metric in record.outcome_deltas}):
+        key = "outcome:" + metric
+        raw[key] = [_delta(record, metric) for record in records]
+        kinds[key] = "continuous"
+
+    nodes: dict[str, list[float | None]] = {}
+    for name, values in raw.items():
+        kind = kinds.get(name, "continuous")
+        if kind == "categorical":
+            for value in values:
+                if value is not None:
+                    categories[name].add(str(value))
+            for label in sorted(categories[name]):
+                nodes[f"{name}={label}"] = [
+                    (1.0 if str(value) == label else 0.0) if value is not None else None
+                    for value in values
+                ]
+        elif kind == "continuous":
+            nodes[name] = [_finite(value) for value in values]
+        else:
+            labels = sorted({str(value) for value in values if value is not None})
+            for label in labels:
+                nodes[f"{name}={label}"] = [
+                    (1.0 if str(value) == label else 0.0) if value is not None else None
+                    for value in values
+                ]
+    tier_map = _expand_tier_variables(profile, set(nodes))
+    return nodes, tier_map
+
+
+def _partial_correlation(
+    left: list[float | None],
+    right: list[float | None],
+    controls: list[list[float | None]],
+    min_observations: int,
+) -> tuple[float, float, int] | None:
+    valid = [
+        index for index, (a, b) in enumerate(zip(left, right))
+        if a is not None and b is not None
+        and all(control[index] is not None for control in controls)
+    ]
+    n, k = len(valid), len(controls)
+    if n < min_observations or n <= k + 2:
+        return None
+    x = np.asarray([left[index] for index in valid], dtype=float)
+    y = np.asarray([right[index] for index in valid], dtype=float)
+    if controls:
+        matrix = np.column_stack([
+            np.ones(n),
+            *[np.asarray([control[index] for index in valid], dtype=float) for control in controls],
+        ])
+        x = x - matrix @ np.linalg.lstsq(matrix, x, rcond=None)[0]
+        y = y - matrix @ np.linalg.lstsq(matrix, y, rcond=None)[0]
+    if float(np.std(x)) <= 1e-12 or float(np.std(y)) <= 1e-12:
+        return None
+    correlation = float(np.corrcoef(x, y)[0, 1])
+    if not math.isfinite(correlation):
+        return None
+    degrees = n - k - 2
+    if abs(correlation) >= 1.0:
+        p_value = 0.0
+    else:
+        statistic = abs(correlation) * math.sqrt(degrees / max(1e-15, 1.0 - correlation * correlation))
+        p_value = float(2.0 * student_t.sf(statistic, degrees))
+    return correlation, p_value, n
+
+
+def discover_constrained_graph(
+    records: Iterable[WithinPanelContrastRecord],
+    profile: Profile,
+) -> dict[str, Any]:
+    """A deterministic partial-correlation FCI-lite pass with tier constraints."""
+    primary = [
+        item for item in records
+        if item.control_basis in PRIMARY_CONTROL_BASES
+        and item.control_series_id is not None
+        and item.treatment_series_id is not None
+    ]
+    papers = sorted({_paper(item) for item in primary})
+    minimum = profile.min_papers_for_layer3
+    if len(papers) < minimum:
+        return {
+            "status": "INSUFFICIENT_SAMPLE_FOR_LAYER3",
+            "algorithm": "FCI-lite",
+            "n_independent_papers": len(papers),
+            "min_papers_for_layer3": minimum,
+            "nodes": [],
+            "edges": [],
+            "diagnostic": "Graph discovery is fail-closed until the independent-paper threshold is met.",
+        }
+    nodes, tier_map = _build_nodes(primary, profile)
+    names = sorted(set(nodes) & set(tier_map))
+    missing_rate = _missing_rate(primary, profile)
+    edges: list[dict[str, Any]] = []
+    for index, left_name in enumerate(names):
+        for right_name in names[index + 1:]:
+            left_tier, right_tier = tier_map[left_name], tier_map[right_name]
+            if left_tier > right_tier:
+                continue
+            conditioning = [
+                nodes[name] for name in names
+                if name not in {left_name, right_name}
+                and tier_map[name] == 1
+                and left_tier != 1 and right_tier != 1
+            ]
+            test = _partial_correlation(
+                nodes[left_name], nodes[right_name], conditioning,
+                profile.layer3_min_pair_observations,
+            )
+            if test is None:
+                continue
+            correlation, p_value, n = test
+            if p_value >= profile.layer3_ci_alpha or abs(correlation) < 0.1:
+                continue
+            pair_papers = {
+                _paper(primary[row_index])
+                for row_index in range(len(primary))
+                if nodes[left_name][row_index] is not None and nodes[right_name][row_index] is not None
+            }
+            if len(pair_papers) < 3:
+                continue
+            if missing_rate >= profile.layer3_missing_confounder_threshold:
+                mark = "<->"
+                source, target = left_name, right_name
+            elif left_tier == right_tier:
+                mark = "o-o"
+                source, target = left_name, right_name
+            else:
+                mark = "-->"
+                source, target = (
+                    (left_name, right_name) if left_tier < right_tier
+                    else (right_name, left_name)
+                )
+            edges.append({
+                "source": source,
+                "target": target,
+                "mark": mark,
+                "partial_correlation": correlation,
+                "p_value": p_value,
+                "n_observations": n,
+                "n_independent_papers": len(pair_papers),
+                "missing_confounder_rate": missing_rate,
+                "tier_source": tier_map[source],
+                "tier_target": tier_map[target],
+            })
+    return {
+        "status": "OK",
+        "algorithm": "FCI-lite",
+        "n_independent_papers": len(papers),
+        "min_papers_for_layer3": minimum,
+        "nodes": [{"id": name, "tier": tier_map[name]} for name in names],
+        "edges": sorted(edges, key=lambda item: (item["source"], item["target"], item["mark"])),
+        "conditioning_note": (
+            "Partial Pearson correlations are residualized against available Tier-1 nodes; "
+            "rows with missing values are omitted pairwise. NOT_REPORTED and SUSPECT_OVERBINDING "
+            "are never encoded as zero."
+        ),
+        "orientation_note": (
+            "Tier order is a hard constraint. Missing-confounder prevalence above the configured "
+            "threshold yields a bidirected edge; same-tier associations remain o-o."
+        ),
+    }
+
+
+def build_layer3_report(
+    records: Iterable[WithinPanelContrastRecord],
+    profile: Profile,
+    *,
+    hypothesis_drafter: HypothesisDrafter | None = None,
+) -> dict[str, Any]:
+    """Build contradiction alerts, constrained graph and evidence ledgers."""
+    received = sorted(records, key=lambda item: (
+        _paper(item), item.bundle, item.panel_id, item.series_a, item.series_b
+    ))
+    alerts = detect_contradictions(received, profile)
+    graph = discover_constrained_graph(received, profile)
+    ledgers = build_evidence_ledgers(received, alerts, profile)
+    drafts: list[dict[str, str]] = []
+    drafting_enabled = bool(profile.llm_hypothesis_drafter_enabled and hypothesis_drafter is not None)
+    if drafting_enabled:
+        snapshot = json.loads(json.dumps({
+            "profile_id": profile.profile_id,
+            "evidence_ledgers": ledgers,
+            "contradiction_alerts": alerts,
+        }, ensure_ascii=False, allow_nan=False))
+        for draft in hypothesis_drafter.draft(snapshot):
+            drafts.append({"text": str(draft), "provenance": "LLM_INFERRED"})
+    return {
+        "schema_version": "1",
+        "profile_id": profile.profile_id,
+        "n_records_received": len(received),
+        "n_primary_records": sum(item.control_basis in PRIMARY_CONTROL_BASES for item in received),
+        "contradiction_alerts": alerts,
+        "causal_graph": graph,
+        "evidence_ledgers": ledgers,
+        "llm_drafting_enabled": drafting_enabled,
+        "llm_hypothesis_drafts": drafts,
+        "deterministic": not drafting_enabled,
+    }
+
+
+def write_layer3_report(
+    report: dict[str, Any],
+    markdown_path: str | Path,
+    json_path: str | Path,
+) -> None:
+    """Write the machine-readable ledger and human-readable graph report."""
+    json_target, markdown_target = Path(json_path), Path(markdown_path)
+    json_target.parent.mkdir(parents=True, exist_ok=True)
+    markdown_target.parent.mkdir(parents=True, exist_ok=True)
+    json_target.write_text(
+        json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8", newline="\n",
+    )
+    lines = [
+        "# Layer 3 causal discovery",
+        "",
+        f"- Profile: {report['profile_id']}",
+        f"- Primary records: {report['n_primary_records']}",
+        f"- Contradiction alerts: {len(report['contradiction_alerts'])}",
+        f"- Graph status: {report['causal_graph']['status']}",
+        "",
+        "## Contradiction alerts",
+        "",
+    ]
+    if report["contradiction_alerts"]:
+        for alert in report["contradiction_alerts"]:
+            left, right = alert["left"], alert["right"]
+            lines.extend([
+                f"### {alert['type']}: {alert['intervention_category']} / {alert['outcome']}",
+                f"- Left: {left['paper_id']} / {left['panel_id']} / {left['control_series']} → {left['treatment_series']} (ΔY={left['delta_y']})",
+                f"- Right: {right['paper_id']} / {right['panel_id']} / {right['control_series']} → {right['treatment_series']} (ΔY={right['delta_y']})",
+                f"- ΔY difference (left − right): {alert['delta_y_difference_left_minus_right']}",
+                f"- Candidate hidden slots: {', '.join(item['slot'] for item in alert['candidate_hidden_confounders']) or 'none'}",
+                "",
+            ])
+    else:
+        lines.append("No cross-paper contradiction alerts met the configured thresholds.")
+    graph = report["causal_graph"]
+    lines.extend(["## Constrained causal graph", ""])
+    if graph["status"] == "OK":
+        ids = {
+            node["id"]: "n" + hashlib.sha1(node["id"].encode("utf-8")).hexdigest()[:10]
+            for node in graph["nodes"]
+        }
+        lines.extend([chr(96) * 3 + "mermaid", "flowchart LR"])
+        for node in graph["nodes"]:
+            safe_label = node["id"].replace('"', "'")
+            lines.append(f'  {ids[node["id"]]}["{safe_label} (Tier {node["tier"]})"]')
+        for edge in graph["edges"]:
+            if edge["mark"] == "-->":
+                connector = "-->"
+            elif edge["mark"] == "<->":
+                connector = "<-->"
+            else:
+                connector = "---"
+            lines.append(f"  {ids[edge['source']]} {connector} {ids[edge['target']]}")
+        lines.extend([chr(96) * 3, ""])
+        if not graph["edges"]:
+            lines.append("No pair passed the configured conditional-independence and effect-size criteria.")
+    else:
+        lines.append("Graph omitted (fail-closed): independent-paper sample is below the configured minimum.")
+    lines.extend(["", "## Evidence-bound hypothesis ledger", ""])
+    if report["evidence_ledgers"]:
+        for ledger in report["evidence_ledgers"]:
+            lines.extend([
+                f"### {ledger['intervention_category']} / {ledger['outcome']}",
+                f"- Weighted ΔY: {ledger['weighted_mean_delta_y']}",
+                f"- 95% CI: [{ledger['ci95_low']}, {ledger['ci95_high']}]",
+                f"- E-value status / point: {ledger['e_value'].get('status')} / {ledger['e_value'].get('e_value_point')}",
+                f"- Supporting / contradicting contrasts: {len(ledger['supporting_contrast_ids'])} / {len(ledger['contradicting_contrast_ids'])}",
+                f"- Contradiction alerts: {ledger['contradiction_alert_count']}",
+                f"- Missing-confounder rate: {ledger['missing_confounder_rate']:.3f}",
+                f"- Supporting IDs: {', '.join(ledger['supporting_contrast_ids']) or 'none'}",
+                f"- Contradicting IDs: {', '.join(ledger['contradicting_contrast_ids']) or 'none'}",
+                "",
+            ])
+    else:
+        lines.append("No baseline-backed evidence ledgers were eligible.")
+    lines.extend([
+        "## Determinism boundary",
+        "",
+        f"- Optional hypothesis drafting enabled: {report['llm_drafting_enabled']}",
+        "- Draft hypotheses are isolated from numeric evidence and tagged LLM_INFERRED.",
+        "- NOT_REPORTED and SUSPECT_OVERBINDING values are excluded, never zero-filled.",
+        "",
+    ])
+    for draft in report["llm_hypothesis_drafts"]:
+        lines.append(f"- [{draft['provenance']}] {draft['text']}")
+    markdown_target.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

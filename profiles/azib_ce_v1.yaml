@@ -73,6 +73,23 @@ outcomes:
     parameters: {tail_fraction: 0.3, min_points: 3}
     support_sign: negative
 
+effect_modifiers:
+  - {slot: current_density, kind: continuous}
+  - {slot: areal_capacity, kind: continuous}
+  - {slot: temperature, kind: continuous}
+  - {slot: electrolyte, kind: categorical}
+
+causal_tiers:
+  - {tier: 0, variables: [intervention_category]}
+  - {tier: 1, variables: [current_density, areal_capacity, temperature, electrolyte]}
+  - {tier: 2, variables: [plateau_mean, survival_x, residual_mad, value_at_origin, tail_slope]}
+min_papers_for_layer3: 10
+layer3_min_effect_threshold: 0.1
+layer3_missing_confounder_threshold: 0.5
+layer3_ci_alpha: 0.05
+layer3_min_pair_observations: 6
+llm_hypothesis_drafter_enabled: false
+
 synthesis:
   core_confounder_slots: [current_density, areal_capacity, temperature, electrolyte, additive_concentration, cycle_count]
   stratify_shared_control_slots: [current_density, areal_capacity]

@@ -323,11 +323,13 @@ def load_bundle(
     *,
     drop_keys: frozenset[str] = DEFAULT_DROP_KEYS,
     stats: PruneStats | None = None,
+    include_points: bool = True,
 ) -> Bundle:
-    """Parse one bundle, pruning redundant fields during the JSON walk."""
+    """Parse one bundle; metadata-only passes can discard point arrays at load time."""
     source = Path(path)
     prune_stats = stats if stats is not None else PruneStats()
-    pruner = _Pruner(drop_keys, prune_stats)
+    effective_drop_keys = drop_keys if include_points else frozenset((*drop_keys, "points"))
+    pruner = _Pruner(effective_drop_keys, prune_stats)
     try:
         text = source.read_text(encoding="utf-8")
     except OSError as exc:
