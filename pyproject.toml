@@ -16,6 +16,7 @@ dependencies = [
   "numpy>=1.26",
   "scipy>=1.11",
   "pyarrow>=14",
+  "psutil>=5.9",
 ]
 
 [project.optional-dependencies]
