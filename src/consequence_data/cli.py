@@ -20,7 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--synthesis-report-json", default=None, help="override cross-paper JSON report path")
     run_parser.add_argument("--synthesis-report-markdown", default=None, help="override cross-paper Markdown report path")
     run_parser.add_argument("--resume", action="store_true", help="reuse hash-verified per-bundle summaries")
-    run_parser.add_argument("--stream-chunk-size", type=int, default=50, help="Parquet flush batch size (rows)")
+    run_parser.add_argument("--stream-chunk-size", type=int, default=50, help="bundle cache/manifest flush batch and Parquet batch size")
     validate_parser = sub.add_parser("validate", help="validate a profile file")
     validate_parser.add_argument("--profile", required=True, help="profile YAML")
     return parser
