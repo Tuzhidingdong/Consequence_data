@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from consequence_data.contrast import (
+    CLASS_COINCIDENT,
+    CLASS_INCOMPATIBLE,
+    CLASS_INSUFFICIENT,
+    CLASS_PSEUDO,
+    CLASS_REAL,
+    CLASS_UNSUPPORTED,
+    compare_panel,
+    compare_series,
+)
+from consequence_data.schema import ConditionSlot, Curve, CurvePoint, Panel, Series
+
+from conftest import make_profile
+
+PROFILE = make_profile()
+
+
+def series(
+    name: str,
+    xy: list[tuple[float, float]],
+    *,
+    load: float | None = None,
+    unit: str | None = None,
+) -> Series:
+    slots = {}
+    if load is not None:
+        slots["load"] = ConditionSlot(
+            slot="load", status="REPORTED", value=load, unit="u", source_level="SERIES"
+        )
+    return Series(
+        series_id=name,
+        y_unit=unit,
+        conditions={"slots": slots},
+        curve=Curve(points=[CurvePoint(x=x, y=y) for x, y in xy]),
+    )
+
+
+def panel(*items: Series) -> Panel:
+    return Panel(panel_id="p1", series=list(items))
+
+
+def test_identical_curves_and_conditions_is_pseudo() -> None:
+    left = series("a", [(0, 1), (1, 2), (2, 3)], load=1.0)
+    right = series("b", [(0, 1), (1, 2), (2, 3)], load=1.0)
+    pair = compare_series("bundle", panel(left, right), left, right, PROFILE)
+    assert pair.classification == CLASS_PSEUDO
+    assert pair.condition_differences == ()
+    assert pair.overlap_ratio == 1.0
+
+
+def test_identical_curves_with_different_conditions_is_coincident() -> None:
+    left = series("a", [(0, 1), (1, 2), (2, 3)], load=1.0)
+    right = series("b", [(0, 1), (1, 2), (2, 3)], load=2.0)
+    pair = compare_series("bundle", panel(left, right), left, right, PROFILE)
+    assert pair.classification == CLASS_COINCIDENT
+    assert pair.condition_differences == ("load",)
+
+
+def test_diverging_curves_without_conditions_is_unsupported() -> None:
+    left = series("a", [(0, 0), (1, 0), (2, 0)])
+    right = series("b", [(0, 10), (1, 10), (2, 10)])
+    pair = compare_series("bundle", panel(left, right), left, right, PROFILE)
+    assert pair.classification == CLASS_UNSUPPORTED
+
+
+def test_diverging_curves_with_conditions_is_real() -> None:
+    left = series("a", [(0, 0), (1, 0), (2, 0)], load=1.0)
+    right = series("b", [(0, 10), (1, 10), (2, 10)], load=2.0)
+    pair = compare_series("bundle", panel(left, right), left, right, PROFILE)
+    assert pair.classification == CLASS_REAL
+    assert pair.mean_abs_delta == 10.0
+
+
+def test_incompatible_units() -> None:
+    left = series("a", [(0, 1), (1, 2)], unit="%")
+    right = series("b", [(0, 1), (1, 2)], unit="V")
+    pair = compare_series("bundle", panel(left, right), left, right, PROFILE)
+    assert pair.classification == CLASS_INCOMPATIBLE
+
+
+def test_no_common_x_range_is_insufficient() -> None:
+    left = series("a", [(0, 1), (1, 2), (2, 3)])
+    right = series("b", [(10, 1), (11, 2), (12, 3)])
+    pair = compare_series("bundle", panel(left, right), left, right, PROFILE)
+    assert pair.classification == CLASS_INSUFFICIENT
+
+
+def test_too_few_points_is_insufficient() -> None:
+    left = series("a", [(0, 1)])
+    right = series("b", [(0, 2)])
+    pair = compare_series("bundle", panel(left, right), left, right, PROFILE)
+    assert pair.classification == CLASS_INSUFFICIENT
+
+
+def test_compare_panel_is_deterministic_and_capped() -> None:
+    items = [series(f"s{i}", [(0, i), (1, i + 1), (2, i + 2)]) for i in range(5)]
+    first = compare_panel("bundle", panel(*items), PROFILE)
+    second = compare_panel("bundle", panel(*reversed(items)), PROFILE)
+    assert first == second
+    assert len(first) == PROFILE.contrast.max_pairs_per_panel
+
+
+def test_allowed_ids_filter_pairs() -> None:
+    items = [series("a", [(0, 0), (1, 1), (2, 2)]), series("b", [(0, 1), (1, 2), (2, 3)])]
+    pairs = compare_panel("bundle", panel(*items), PROFILE, allowed_ids={"a"})
+    assert pairs == []

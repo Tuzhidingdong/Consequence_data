@@ -1,0 +1,75 @@
+profile_id: azib_ce_v1
+description: >-
+  Aqueous zinc-ion battery Coulombic-efficiency evidence profile for V5.3.4
+  causal_ready_bundle.json outputs. Kernel stays domain-neutral; this file is
+  the only place that names scientific quantities, units and thresholds.
+
+bundle_glob: causal_ready_bundle.json
+
+# Minimum number of calibrated points for a series to count as calibrated on
+# an axis (the upstream bundles emit single stray tokens frequently).
+series_min_points: 2
+
+identity:
+  # Tokens that mark an auto-generated or unresolved identity. Matching is
+  # case-insensitive and applies to object_name / series_label only.
+  placeholder_tokens:
+    - unassigned
+    - unknown
+    - placeholder
+    - marker-overlap
+    - auto_chromatic
+    - auto-chromatic
+
+bounds:
+  # Defensive numeric domain applied when no unit is available (V5.3.4 never
+  # stores units, so this is the active rule in practice).
+  default:
+    min: -1000.0
+    max: 100000.0
+    severity: FLAG
+  by_unit:
+    "%":
+      min: -5.0
+      max: 105.0
+      severity: FLAG
+    "V":
+      min: -5.0
+      max: 5.0
+      severity: FLAG
+    "mAh":
+      min: 0.0
+      max: 1000.0
+      severity: FLAG
+    "°C":
+      min: -40.0
+      max: 150.0
+      severity: FLAG
+    "mA/cm2":
+      min: 0.0
+      max: 1000.0
+      severity: FLAG
+
+overbinding:
+  # A condition reported at a broad scope is suspicious when the same
+  # slot/value/unit is inherited by more series than this.
+  broad_scopes: [PAPER, FIGURE]
+  max_fanout: 4
+  # Slots every series should resolve one way or another.
+  required_slots:
+    - current_density
+    - areal_capacity
+
+contrast:
+  min_points: 5
+  grid_size: 64
+  # Relative band used for curve-overlap: |ya - yb| <= tolerance * span.
+  tolerance: 0.02
+  # Overlap ratio at or above which two curves count as coincident.
+  pseudo_overlap: 0.98
+  max_pairs_per_panel: 100
+
+outputs:
+  audit_report: ingestion_audit_report.md
+  outcomes_csv: deterministic_outcomes.csv
+  panel_evidence: mvp_within_panel_causal_evidence.md

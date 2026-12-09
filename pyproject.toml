@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "consequence-data"
+version = "0.1.0"
+description = "Deterministic within-panel causal evidence engine for digitized curve bundles."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Tuzhidingdong" }]
+dependencies = [
+  "pydantic>=2.7",
+  "PyYAML>=6",
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "pyarrow>=14",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+consequence = "consequence_data.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+consequence_data = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
