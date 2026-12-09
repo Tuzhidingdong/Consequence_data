@@ -123,6 +123,13 @@ def test_six_bundle_golden_corpus_closes_admission_outcome_contrast_and_synthesi
     assert head_to_head.control_series_id is None
     assert head_to_head.outcome_deltas == {}
 
+    broad_temperature_unbased = [
+        item for item in result.within_panel_contrasts
+        if item.panel_id == "p005_broad_temperature"
+        and item.control_basis == "HEAD_TO_HEAD_CONTRAST"
+    ]
+    assert len(broad_temperature_unbased) == 15
+
     output_paths = write_outputs(result, tmp_path / "outputs")
     assert output_paths["outcomes_csv"].is_file()
     assert output_paths["outcomes_parquet"].is_file()
@@ -161,7 +168,7 @@ def test_six_bundle_golden_corpus_closes_admission_outcome_contrast_and_synthesi
     assert "right_censored_win_ratio" in additive_strata[0]["outcomes"]["survival_x"]
     assert synthesis["n_within_panel_records"] < synthesis["n_records_received"]
     assert synthesis["excluded_from_primary_meta"]["total_records"] > 0
-    assert synthesis["excluded_from_primary_meta"]["by_control_basis"]["HEAD_TO_HEAD_CONTRAST"] >= 1
+    assert synthesis["excluded_from_primary_meta"]["by_control_basis"]["HEAD_TO_HEAD_CONTRAST"] >= 15
     assert sum(synthesis["overall_confounder_coverage"]["temperature"].values()) == synthesis["n_within_panel_records"]
 
 
