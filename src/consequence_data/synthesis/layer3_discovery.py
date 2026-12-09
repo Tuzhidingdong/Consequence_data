@@ -638,9 +638,9 @@ def discover_constrained_graph(
             hidden_causes = _latent_common_causes(
                 left_name, right_name, nodes, tier_map, profile
             )
-            bidirected = bool(hidden_causes) or (
-                overall_missing_rate >= profile.layer3_missing_confounder_threshold
-            )
+            # Missingness is resolved per endpoint pair. A high corpus-wide rate
+            # must not erase otherwise identifiable low-tier -> high-tier edges.
+            bidirected = bool(hidden_causes)
             if bidirected:
                 mark = "<->"
                 source, target = left_name, right_name
