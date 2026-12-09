@@ -222,11 +222,15 @@ def main() -> int:
     first_elapsed = time.perf_counter() - started
 
     resume_started = time.perf_counter()
+    resume_run_started = time.perf_counter()
     second = run(
         corpus, profile, resume=True, out_dir=output,
         stream_chunk_size=args.stream_chunk_size,
     )
+    resume_run_elapsed = time.perf_counter() - resume_run_started
+    resume_write_started = time.perf_counter()
     second_paths = write_outputs(second, output, stream_chunk_size=args.stream_chunk_size)
+    resume_write_elapsed = time.perf_counter() - resume_write_started
     resume_elapsed = time.perf_counter() - resume_started
     rss_peak_mb = rss_sampler.stop()
     traced_peak_mb = None
@@ -291,6 +295,8 @@ def main() -> int:
         "peak_rss_mb": round(rss_peak_mb, 2),
         "tracemalloc_peak_mb": None if traced_peak_mb is None else round(traced_peak_mb, 2),
         "resume_elapsed_s": round(resume_elapsed, 3),
+        "resume_run_elapsed_s": round(resume_run_elapsed, 3),
+        "resume_write_elapsed_s": round(resume_write_elapsed, 3),
         "resume_speedup": round(first_elapsed / max(resume_elapsed, 1e-9), 3),
         "validation": validation,
         "output_dir": str(output),
