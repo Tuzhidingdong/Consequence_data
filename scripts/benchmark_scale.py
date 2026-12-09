@@ -61,12 +61,13 @@ def _series(series_id: str, label: str, values: list[float], slots: dict[str, An
 def _bundle(index: int) -> dict[str, Any]:
     paper_id = f"synthetic_{index:05d}"
     category_index = index % 2
-    current_density = 0.8 + (index % 23) * 0.25
-    temperature = 18.0 + 0.55 * current_density + ((index * 7) % 13) * 0.17
-    areal_capacity = 1.0 + (index % 15) * 0.2
-    electrolyte = "A" if (index // 2) % 3 else "B"
-    cycle_count = 100 + (index % 9) * 10
-    latent_pressure = (-0.8 if category_index == 0 else 1.0) + ((index // 2) % 5) * 0.03
+    group_index = index // 2
+    current_density = 0.8 + (group_index % 23) * 0.25
+    temperature = 18.0 + 0.55 * current_density + (group_index % 13) * 0.17
+    areal_capacity = 1.0 + (group_index % 15) * 0.2
+    electrolyte = "A" if group_index % 3 else "B"
+    cycle_count = 100 + (group_index % 9) * 10
+    latent_pressure = -0.8 if category_index == 0 else 1.0
     slots = {
         "current_density": _slot("current_density", current_density, "mA/cm2"),
         "areal_capacity": _slot("areal_capacity", areal_capacity, "mAh"),
@@ -77,7 +78,7 @@ def _bundle(index: int) -> dict[str, Any]:
     }
     slots["reference_material"] = _slot("reference_material", "R1")
     # Pressure is a partially unreported shared cause: 25% reported in each category.
-    if (index // 2) % 4 == 0:
+    if group_index % 4 == 0:
         slots["pressure"] = _slot("pressure", latent_pressure, "a.u.")
 
     # A deterministic linear dose/temperature gradient supplies non-zero Layer 2 slopes.
@@ -90,7 +91,7 @@ def _bundle(index: int) -> dict[str, Any]:
         + ((index % 5) - 2) * 0.002
     )
     # Retain a small, balanced minority of papers with sign-reversed outcomes.
-    if (index // 2) % 101 == 7:
+    if group_index % 101 == 7:
         effect = -0.9 - 0.02 * category_index
 
     control = [80.0, 81.0, 82.0, 83.0, 84.0, 84.0, 84.0]
