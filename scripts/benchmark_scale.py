@@ -61,7 +61,6 @@ def _series(series_id: str, label: str, values: list[float], slots: dict[str, An
 def _bundle(index: int) -> dict[str, Any]:
     paper_id = f"synthetic_{index:05d}"
     category_index = index % 2
-    category = "additive" if category_index == 0 else "surface_modification"
     current_density = 0.8 + (index % 23) * 0.25
     temperature = 18.0 + 0.55 * current_density + ((index * 7) % 13) * 0.17
     areal_capacity = 1.0 + (index % 15) * 0.2
@@ -158,7 +157,7 @@ class _PeakRssSampler:
             self._stop.wait(0.05)
 
     def start(self) -> None:
-        self._sample()
+        self.peak_bytes = self._process.memory_info().rss
         self._thread.start()
 
     def stop(self) -> float:
@@ -265,7 +264,10 @@ def main() -> int:
         ),
         "manifest_flush_count": manifest.get("flush_count"),
         "manifest_expected_flush_count": (args.papers + args.stream_chunk_size - 1) // args.stream_chunk_size + 1,
+        "manifest_flush_count_matches": manifest.get("flush_count") == (args.papers + args.stream_chunk_size - 1) // args.stream_chunk_size + 1,
         "resume_cache_files": len(list((output / "bundle_cache").glob("*.jsonl"))),
+        "resume_cache_files_match_chunks": len(list((output / "bundle_cache").glob("*.jsonl"))) == (args.papers + args.stream_chunk_size - 1) // args.stream_chunk_size,
+        "resume_elapsed_under_15s": args.papers != 2000 or resume_elapsed < 15.0,
         "resumed_summary_matches": {
             key: value for key, value in first.summary().items() if key != "duration_s"
         } == {
@@ -292,7 +294,8 @@ def main() -> int:
         "layer2_temperature_slope_detected", "layer3_has_directed_edge",
         "layer3_has_bidirected_edge", "layer3_has_undirected_edge",
         "parquet_exists", "resume_manifest_exists", "resume_reused_all",
-        "resumed_summary_matches",
+        "manifest_flush_count_matches", "resume_cache_files_match_chunks",
+        "resume_elapsed_under_15s", "resumed_summary_matches",
     )
     return 0 if all(validation[key] for key in required) else 2
 
