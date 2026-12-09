@@ -88,6 +88,7 @@ layer3_min_effect_threshold: 0.1
 layer3_missing_confounder_threshold: 0.5
 layer3_ci_alpha: 0.05
 layer3_min_pair_observations: 6
+max_alerts_per_stratum: 50
 llm_hypothesis_drafter_enabled: false
 
 synthesis:

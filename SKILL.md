@@ -48,7 +48,7 @@ The run writes the ingestion audit, wide deterministic outcomes CSV and Parquet,
 
 Layer 2 writes `layer2_causal_analysis.md` and `layer2_causal_analysis.json`. Standardized effects are bounded at an absolute value of 10; near-zero pooled variance or a clipped effect is explicitly reported as `DEGENERATE_LOW_VARIANCE` with a diagnostic. Modifier slots and graph tiers are declared in Profile YAML.
 
-Layer 3 writes `layer3_causal_discovery.md` and `layer3_causal_discovery.json`. It contains cross-paper sign-flip / magnitude-outlier alerts, a tier-constrained deterministic FCI-lite association graph, and an evidence-bound ledger with contrast identifiers and source provenance. Graph discovery is fail-closed below `min_papers_for_layer3` (default 10). Missing and suspect values remain missing; they are never zero-filled. Optional hypothesis drafting is disabled by default and any adapter output is tagged `LLM_INFERRED`.
+Layer 3 writes `layer3_causal_discovery.md` and `layer3_causal_discovery.json`. It contains cross-paper sign-flip / magnitude-outlier alerts, per-intervention/outcome majority/minority summaries, a tier-constrained deterministic PAG-style partial-correlation graph, and an evidence-bound ledger with contrast identifiers and source provenance. Alert detail is capped at `max_alerts_per_stratum` (default 50) after descending absolute ΔY difference; `total_contradiction_pairs` remains exact, and the JSON keeps full evidence IDs while Markdown shows counts plus the first 10 IDs. Graph discovery is fail-closed below `min_papers_for_layer3` (default 10). Missing and suspect values remain missing; they are never zero-filled. Optional hypothesis drafting is disabled by default and any adapter output is tagged `LLM_INFERRED`.
 
 ## Streaming and resume
 
@@ -56,8 +56,14 @@ Run with bounded Parquet flush batches:
 
     consequence run --input-dir <bundle_dir> --profile profiles/azib_ce_v1.yaml --out-dir <out_dir> --stream-chunk-size 50
 
-The pipeline processes one bundle at a time and stores only compact per-paper summaries after its point arrays are released. It maintains `run_manifest.json` and a `bundle_cache/` directory under the output directory. Resume skips unchanged, hash-verified bundle summaries and re-aggregates Layer 1/2/3:
+The pipeline processes one bundle at a time and stores only compact per-paper summaries after its point arrays are released. It writes compact JSONL cache shards under `bundle_cache/` (one shard per chunk) and atomically flushes `run_manifest.json` once per `--stream-chunk-size` bundles plus one terminal flush. Resume recalculates SHA256 for strict validation, but reuses manifest identity/fan-out metadata and cached summaries so unchanged raw JSON is not parsed again. Legacy per-paper JSON fragments are retired after the new manifest is durable. Resume re-aggregates Layer 1/2/3:
 
     consequence run --input-dir <bundle_dir> --profile profiles/azib_ce_v1.yaml --out-dir <out_dir> --resume --stream-chunk-size 50
 
 A source SHA256 or Profile change invalidates the relevant cache entry. Changes to the corpus-wide duplicate-series identity set also reprocess affected papers.
+
+Scale benchmark for the production path (2,000 bundles by default; process RSS sampling is the default and does not use tracemalloc):
+
+    python scripts/benchmark_scale.py --papers 2000 --stream-chunk-size 50 --no-tracemalloc
+
+Use `--tracemalloc` only when Python-allocation detail is needed; its instrumentation can distort throughput. The benchmark validates the three PAG edge marks, the current-density/temperature Layer 2 slopes, chunk/manifest flush counts, cache reuse, and the 15-second 2,000-bundle resume target.

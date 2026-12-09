@@ -16,6 +16,7 @@ from .gates import GATES
 from .gates.base import AdmissionGrade, BundleIndex, Finding, SeriesContext, Severity, aggregate_grade, build_index
 from .gates.calibration import ROUTE_XY
 from .ingestion import LoadedCorpus, PruneStats, load_bundle
+from .io_utils import atomic_write_text
 from .operators import OutcomeResult, calculate_outcomes
 from .schema import Bundle, Panel
 
@@ -194,12 +195,13 @@ def _cache_bundle_result(
     profile_sha: str,
     stats: PruneStats,
     processed: tuple[list[Admission], list[ContrastPair], list[OutcomeEntry], list[WithinPanelContrastRecord]],
+    source_sha256: str | None = None,
 ) -> dict[str, Any]:
     admissions, contrasts, outcomes, signed = processed
     payload = {
         "schema_version": 1,
         "source": source,
-        "sha256": _sha256_file(path),
+        "sha256": source_sha256 or _sha256_file(path),
         "profile_sha256": profile_sha,
         "series_ids": series_ids,
         "bundle": {
@@ -346,12 +348,61 @@ def _restore_cache(payload: dict[str, Any]) -> tuple[
 
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(
+    atomic_write_text(
+        path,
         json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n",
-        encoding="utf-8", newline="\n",
     )
-    temporary.replace(path)
+
+
+def _serialize_fanout(fanout: dict[tuple[str, str, str, str], int]) -> list[list[Any]]:
+    return [
+        [slot, value_key, unit, level, count]
+        for (slot, value_key, unit, level), count in sorted(fanout.items())
+    ]
+
+
+def _deserialize_fanout(rows: list[list[Any]]) -> Counter[tuple[str, str, str, str]]:
+    restored: Counter[tuple[str, str, str, str]] = Counter()
+    for row in rows:
+        if len(row) != 5:
+            continue
+        slot, value_key, unit, level, count = row
+        restored[(str(slot), str(value_key), str(unit or ""), str(level or ""))] += int(count)
+    return restored
+
+
+def _load_chunk_cache_files(
+    output_root: Path | None,
+    previous: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Read compact JSONL chunk caches once; raw source bundles are never parsed here."""
+    payloads: dict[str, dict[str, Any]] = {}
+    if output_root is None:
+        return payloads
+    relative_paths = sorted({
+        entry.get("cache")
+        for entry in previous.get("bundles", {}).values()
+        if isinstance(entry, dict)
+        and isinstance(entry.get("cache"), str)
+        and entry["cache"].endswith(".jsonl")
+    })
+    for relative in relative_paths:
+        cache_file = output_root / relative
+        try:
+            with cache_file.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    if not line.strip():
+                        continue
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    source = item.get("source")
+                    if isinstance(source, str):
+                        payloads[source] = item
+        except OSError:
+            continue
+    return payloads
 
 
 def run(
@@ -361,14 +412,17 @@ def run(
     bundle_glob: str | None = None,
     resume: bool = False,
     out_dir: str | Path | None = None,
+    stream_chunk_size: int = 50,
 ) -> RunResult:
-    """Execute one-paper-at-a-time processing with hash-verified resumable summaries.
+    """Process bundles incrementally with hash-verified chunk caches and manifests.
 
-    A metadata-only pass builds the corpus identity index without retaining point
-    arrays. The processing pass holds one source bundle at a time, emits compact
-    per-paper summaries, then releases all raw points before moving on.
+    On resume, SHA256 is recalculated for every source, but unchanged raw JSON
+    documents are not parsed: the prior manifest supplies their series identities
+    and fan-out metadata, while compact per-bundle summaries are loaded from JSONL.
     """
     started = time.perf_counter()
+    if stream_chunk_size < 1:
+        raise ValueError("stream_chunk_size must be >= 1")
     root = Path(input_dir)
     if not root.is_dir():
         raise ValueError(f"Input directory does not exist: {root}")
@@ -379,6 +433,9 @@ def run(
     output_root = Path(out_dir) if out_dir is not None else None
     cache_dir = output_root / "bundle_cache" if output_root is not None else None
     manifest_path = output_root / "run_manifest.json" if output_root is not None else None
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
     previous: dict[str, Any] = {}
     if resume and manifest_path is not None and manifest_path.is_file():
         try:
@@ -388,27 +445,52 @@ def run(
     profile_sha = _profile_digest(profile)
     previous_profile_sha = previous.get("profile_sha256")
     previous_duplicates = set(previous.get("duplicate_series_ids", []))
+    previous_entries = previous.get("bundles", {}) if isinstance(previous.get("bundles"), dict) else {}
+    cached_payloads = _load_chunk_cache_files(output_root, previous) if resume else {}
 
-    # First pass: count corpus-wide identities/fanout, but do not retain curves.
-    fanout: Counter[tuple[str, str, str, str]] = Counter()
-    id_counts: Counter[str] = Counter()
+    # Reuse identity metadata from a SHA-verified manifest entry. This avoids
+    # loading and parsing unchanged raw JSON documents during a second run.
     metadata: dict[str, dict[str, Any]] = {}
     source_bytes: dict[str, int] = {}
+    fanout: Counter[tuple[str, str, str, str]] = Counter()
+    id_counts: Counter[str] = Counter()
     for path in paths:
         source = path.relative_to(root).as_posix()
-        stats = PruneStats()
-        bundle = load_bundle(path, stats=stats, include_points=False)
-        partial = build_index([bundle])
-        fanout.update(partial.fanout)
-        for _panel, series in bundle.iter_series():
-            id_counts[series.series_id] += 1
+        source_sha = _sha256_file(path)
+        old_entry = previous_entries.get(source, {}) if isinstance(previous_entries, dict) else {}
+        metadata_reusable = bool(
+            resume
+            and previous_profile_sha == profile_sha
+            and old_entry.get("sha256") == source_sha
+            and isinstance(old_entry.get("series_ids"), list)
+            and isinstance(old_entry.get("series_id_occurrences"), list)
+            and isinstance(old_entry.get("fanout"), list)
+        )
+        if metadata_reusable:
+            series_ids = sorted(str(item) for item in old_entry["series_ids"])
+            series_id_occurrences = [str(item) for item in old_entry["series_id_occurrences"]]
+            local_fanout = _deserialize_fanout(old_entry["fanout"])
+        else:
+            stats = PruneStats()
+            bundle = load_bundle(path, stats=stats, include_points=False)
+            partial = build_index([bundle])
+            local_fanout = Counter(partial.fanout)
+            series_id_occurrences = [
+                series.series_id for _panel, series in bundle.iter_series()
+            ]
+            series_ids = sorted(set(series_id_occurrences))
+            del bundle, stats, partial
         metadata[source] = {
             "path": path,
-            "sha256": _sha256_file(path),
-            "series_ids": sorted({series.series_id for _panel, series in bundle.iter_series()}),
+            "sha256": source_sha,
+            "series_ids": series_ids,
+            "series_id_occurrences": series_id_occurrences,
+            "fanout": _serialize_fanout(dict(local_fanout)),
         }
         source_bytes[source] = path.stat().st_size
-        del bundle, stats, partial
+        id_counts.update(series_id_occurrences)
+        fanout.update(local_fanout)
+
     duplicate_ids = {series_id for series_id, count in id_counts.items() if count > 1}
     changed_duplicate_ids = previous_duplicates.symmetric_difference(duplicate_ids)
     global_index = BundleIndex(fanout=dict(fanout), duplicate_ids=frozenset(duplicate_ids))
@@ -422,71 +504,113 @@ def run(
     points_processed = 0
 
     manifest: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "cache_format": "jsonl-chunk-v1",
         "profile_sha256": profile_sha,
         "duplicate_series_ids": sorted(duplicate_ids),
+        "stream_chunk_size": stream_chunk_size,
+        "flush_count": 0,
+        "status": "RUNNING",
         "bundles": {},
     }
-    if manifest_path is not None:
-        _write_json_atomic(manifest_path, manifest)
 
-    for source in sorted(metadata):
-        item = metadata[source]
-        path: Path = item["path"]
-        cache_path = _cache_path(cache_dir, source) if cache_dir is not None else None
-        old_entry = previous.get("bundles", {}).get(source, {})
-        can_reuse = bool(
-            resume and cache_path is not None and cache_path.is_file()
-            and previous_profile_sha == profile_sha
-            and old_entry.get("sha256") == item["sha256"]
-            and not (set(item["series_ids"]) & changed_duplicate_ids)
+    ordered_sources = sorted(metadata)
+    for chunk_index, offset in enumerate(range(0, len(ordered_sources), stream_chunk_size)):
+        chunk_sources = ordered_sources[offset:offset + stream_chunk_size]
+        chunk_cache_path = (
+            cache_dir / f"chunk_{chunk_index:05d}.jsonl"
+            if cache_dir is not None else None
         )
-        if can_reuse:
-            try:
-                cached_payload = json.loads(cache_path.read_text(encoding="utf-8"))
-                can_reuse = (
-                    cached_payload.get("sha256") == item["sha256"]
-                    and cached_payload.get("profile_sha256") == profile_sha
-                    and cached_payload.get("series_ids") == item["series_ids"]
-                )
-            except (OSError, json.JSONDecodeError):
-                can_reuse = False
-        if can_reuse:
-            bundle_summary, local_admissions, local_contrasts, local_outcomes, local_signed, local_stats, point_count = _restore_cache(cached_payload)
-        else:
-            local_stats = PruneStats()
-            full_bundle = load_bundle(path, stats=local_stats)
-            point_count = full_bundle.point_count
-            processed = _process_bundle(full_bundle, source, profile, global_index)
-            local_admissions, local_contrasts, local_outcomes, local_signed = processed
-            cached_payload = _cache_bundle_result(
-                path, source, full_bundle, point_count, item["series_ids"],
-                profile_sha, local_stats, processed,
-            )
-            bundle_summary = _bundle_summary(full_bundle)
-            if cache_path is not None:
-                _write_json_atomic(cache_path, cached_payload)
-            # Drop references to all point objects before advancing to the next paper.
-            for _panel, series in full_bundle.iter_series():
-                series.curve.points.clear()
-            del full_bundle, processed
+        cache_lines: list[str] = []
 
-        processed_bundles.append(bundle_summary)
-        admissions.extend(local_admissions)
-        contrasts.extend(local_contrasts)
-        outcomes.extend(local_outcomes)
-        signed_records.extend(local_signed)
-        all_prune_stats.merge(local_stats)
-        points_processed += point_count
-        manifest["bundles"][source] = {
-            "sha256": item["sha256"],
-            "cache": cache_path.relative_to(output_root).as_posix() if cache_path is not None else None,
-            "series_ids": item["series_ids"],
-            "processed_from_cache": can_reuse,
-        }
+        for source in chunk_sources:
+            item = metadata[source]
+            path: Path = item["path"]
+            old_entry = previous_entries.get(source, {}) if isinstance(previous_entries, dict) else {}
+            cached_payload = cached_payloads.get(source)
+            can_reuse = bool(
+                resume
+                and cached_payload is not None
+                and previous_profile_sha == profile_sha
+                and old_entry.get("sha256") == item["sha256"]
+                and not (set(item["series_ids"]) & changed_duplicate_ids)
+                and cached_payload.get("sha256") == item["sha256"]
+                and cached_payload.get("profile_sha256") == profile_sha
+                and cached_payload.get("series_ids") == item["series_ids"]
+            )
+            if can_reuse:
+                (
+                    bundle_summary, local_admissions, local_contrasts, local_outcomes,
+                    local_signed, local_stats, point_count,
+                ) = _restore_cache(cached_payload)
+            else:
+                local_stats = PruneStats()
+                full_bundle = load_bundle(path, stats=local_stats)
+                point_count = full_bundle.point_count
+                processed = _process_bundle(full_bundle, source, profile, global_index)
+                local_admissions, local_contrasts, local_outcomes, local_signed = processed
+                cached_payload = _cache_bundle_result(
+                    path, source, full_bundle, point_count, item["series_ids"],
+                    profile_sha, local_stats, processed, source_sha256=item["sha256"],
+                )
+                bundle_summary = _bundle_summary(full_bundle)
+                for _panel, series in full_bundle.iter_series():
+                    series.curve.points.clear()
+                del full_bundle, processed
+
+            processed_bundles.append(bundle_summary)
+            admissions.extend(local_admissions)
+            contrasts.extend(local_contrasts)
+            outcomes.extend(local_outcomes)
+            signed_records.extend(local_signed)
+            all_prune_stats.merge(local_stats)
+            points_processed += point_count
+            cache_lines.append(json.dumps(
+                cached_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ))
+            manifest["bundles"][source] = {
+                "sha256": item["sha256"],
+                "cache": (
+                    chunk_cache_path.relative_to(output_root).as_posix()
+                    if chunk_cache_path is not None and output_root is not None else None
+                ),
+                "series_ids": item["series_ids"],
+                "series_id_occurrences": item["series_id_occurrences"],
+                "fanout": item["fanout"],
+                "processed_from_cache": can_reuse,
+            }
+            del local_admissions, local_contrasts, local_outcomes, local_signed, local_stats
+
+        if chunk_cache_path is not None:
+            atomic_write_text(chunk_cache_path, "\n".join(cache_lines) + "\n")
         if manifest_path is not None:
+            manifest["flush_count"] += 1
+            manifest["completed_bundle_count"] = len(manifest["bundles"])
             _write_json_atomic(manifest_path, manifest)
-        del local_admissions, local_contrasts, local_outcomes, local_signed, local_stats
+
+    manifest["status"] = "COMPLETED"
+    manifest["completed_bundle_count"] = len(manifest["bundles"])
+    if manifest_path is not None:
+        manifest["flush_count"] += 1
+        _write_json_atomic(manifest_path, manifest)
+    # Retire legacy per-paper JSON fragments after the new chunk manifest is durable.
+    if cache_dir is not None and output_root is not None:
+        referenced_cache_paths = {
+            item.get("cache") for item in manifest["bundles"].values()
+            if isinstance(item.get("cache"), str)
+        }
+        for candidate in cache_dir.rglob("*.jsonl"):
+            relative = candidate.relative_to(output_root).as_posix()
+            if relative not in referenced_cache_paths:
+                try:
+                    candidate.unlink()
+                except OSError:
+                    pass
+        for legacy_cache in cache_dir.rglob("*.json"):
+            try:
+                legacy_cache.unlink()
+            except OSError:
+                pass
 
     admissions.sort(key=lambda item: (item.bundle, item.panel_id, item.series_id))
     contrasts.sort(key=lambda item: (item.bundle, item.panel_id, item.series_a, item.series_b))
@@ -499,7 +623,7 @@ def run(
     contrast_counts = Counter(item.classification for item in contrasts)
     corpus = LoadedCorpus(
         bundles=processed_bundles,
-        sources=sorted(metadata),
+        sources=ordered_sources,
         source_bytes=source_bytes,
         prune_stats=all_prune_stats,
     )
