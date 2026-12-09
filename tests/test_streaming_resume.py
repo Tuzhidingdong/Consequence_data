@@ -32,22 +32,28 @@ def _build_corpus(root: Path) -> None:
         )
 
 
-def test_streaming_chunk_flush_and_resume_are_idempotent(tmp_path: Path) -> None:
+def test_streaming_chunk_flush_and_resume_are_idempotent(tmp_path: Path, monkeypatch) -> None:
     corpus = tmp_path / "bundles"
     output = tmp_path / "out"
     _build_corpus(corpus)
     profile = make_profile()
 
-    first = run(corpus, profile, out_dir=output)
+    first = run(corpus, profile, out_dir=output, stream_chunk_size=1)
     first_paths = write_outputs(first, output, stream_chunk_size=1)
     manifest_path = output / "run_manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert len(manifest["bundles"]) == 2
+    assert manifest["flush_count"] == 3  # two chunk flushes plus the terminal flush
+    assert len(list((output / "bundle_cache").glob("*.jsonl"))) == 2
     assert all(item["processed_from_cache"] is False for item in manifest["bundles"].values())
     assert first_paths["outcomes_parquet"].is_file()
     assert pq.read_table(first_paths["outcomes_parquet"]).num_rows > 0
 
-    second = run(corpus, profile, resume=True, out_dir=output)
+    def fail_if_raw_bundle_is_parsed(*_args, **_kwargs):
+        raise AssertionError("unchanged raw bundle should not be parsed during resume")
+    import consequence_data.pipeline as pipeline_module
+    monkeypatch.setattr(pipeline_module, "load_bundle", fail_if_raw_bundle_is_parsed)
+    second = run(corpus, profile, resume=True, out_dir=output, stream_chunk_size=1)
     second_paths = write_outputs(second, output, stream_chunk_size=1)
     resumed = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert all(item["processed_from_cache"] is True for item in resumed["bundles"].values())
