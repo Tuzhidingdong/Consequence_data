@@ -739,7 +739,8 @@ def write_layer3_report(
         "",
         f"- Profile: {report['profile_id']}",
         f"- Primary records: {report['n_primary_records']}",
-        f"- Contradiction alerts: {len(report['contradiction_alerts'])}",
+        f"- Retained contradiction alerts: {len(report['contradiction_alerts'])}",
+        f"- Total contradiction pairs (exact): {report['total_contradiction_pairs']}",
         f"- Graph status: {report['causal_graph']['status']}",
         "",
         "## Contradiction alerts",
@@ -758,6 +759,18 @@ def write_layer3_report(
             ])
     else:
         lines.append("No cross-paper contradiction alerts met the configured thresholds.")
+    lines.extend(["", "## Contradiction strata summary", ""])
+    for item in report.get("contradiction_strata", []):
+        lines.append(
+            f"- {item['intervention_category']} / {item['outcome']}: "
+            f"majority={item['majority_direction']} ({item['majority_count']}), "
+            f"minority={item['minority_count']}, "
+            f"minority papers={', '.join(item['minority_paper_ids']) or 'none'}, "
+            f"pairs={item['total_contradiction_pairs']}, retained={item['retained_alert_count']}"
+        )
+    if not report.get("contradiction_strata"):
+        lines.append("No eligible intervention/outcome strata.")
+
     graph = report["causal_graph"]
     lines.extend(["## Constrained causal graph", ""])
     if graph["status"] == "OK":
@@ -793,8 +806,8 @@ def write_layer3_report(
                 f"- Supporting / contradicting contrasts: {len(ledger['supporting_contrast_ids'])} / {len(ledger['contradicting_contrast_ids'])}",
                 f"- Contradiction alerts: {ledger['contradiction_alert_count']}",
                 f"- Missing-confounder rate: {ledger['missing_confounder_rate']:.3f}",
-                f"- Supporting IDs: {', '.join(ledger['supporting_contrast_ids']) or 'none'}",
-                f"- Contradicting IDs: {', '.join(ledger['contradicting_contrast_ids']) or 'none'}",
+                f"- Supporting IDs (n={len(ledger['supporting_contrast_ids'])}; first 10): {', '.join(ledger['supporting_contrast_ids'][:10]) or 'none'}",
+                f"- Contradicting IDs (n={len(ledger['contradicting_contrast_ids'])}; first 10): {', '.join(ledger['contradicting_contrast_ids'][:10]) or 'none'}",
                 "",
             ])
     else:
@@ -809,4 +822,4 @@ def write_layer3_report(
     ])
     for draft in report["llm_hypothesis_drafts"]:
         lines.append(f"- [{draft['provenance']}] {draft['text']}")
-    markdown_target.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    atomic_write_text(markdown_target, "\n".join(lines) + "\n")
