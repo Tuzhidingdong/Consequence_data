@@ -64,8 +64,8 @@ def _bundle(index: int, total_papers: int = 2000) -> dict[str, Any]:
     category_index = index % 2
     group_index = index // 2
     current_density = 0.8 + (group_index % 23) * 0.25
-    temperature = 18.0 + 0.55 * current_density + (group_index % 13) * 0.17
-    areal_capacity = 1.0 + (group_index % 15) * 0.2
+    temperature = 18.0 + ((group_index * 7) % 23) * 0.3
+    areal_capacity = 1.0 + ((group_index * 11) % 17) * 0.2
     electrolyte = "A" if group_index % 3 else "B"
     cycle_count = 100 + (group_index % 9) * 10
     latent_pressure = -0.8 if category_index == 0 else 1.0
@@ -259,6 +259,7 @@ def main() -> int:
         "layer3_file": first_paths["layer3_json"].is_file(),
         "layer3_graph_status": layer3.get("causal_graph", {}).get("status"),
         "layer3_edge_marks": edge_marks,
+        "layer3_edges": graph_edges,
         "layer3_has_directed_edge": "-->" in edge_marks,
         "layer3_has_bidirected_edge": "<->" in edge_marks,
         "layer3_has_undirected_edge": "o--o" in edge_marks,
