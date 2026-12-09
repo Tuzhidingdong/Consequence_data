@@ -59,7 +59,7 @@ def _series(series_id: str, label: str, values: list[float], slots: dict[str, An
     }
 
 
-def _bundle(index: int) -> dict[str, Any]:
+def _bundle(index: int, total_papers: int = 2000) -> dict[str, Any]:
     paper_id = f"synthetic_{index:05d}"
     category_index = index % 2
     group_index = index // 2
@@ -79,7 +79,8 @@ def _bundle(index: int) -> dict[str, Any]:
     }
     slots["reference_material"] = _slot("reference_material", "R1")
     # Pressure is a partially unreported shared cause: 25% reported in each category.
-    if group_index % 4 == 0:
+    pressure_stride = 2 if total_papers < 24 else 4
+    if group_index % pressure_stride == 0:
         slots["pressure"] = _slot("pressure", latent_pressure, "a.u.")
 
     # A deterministic linear dose/temperature gradient supplies non-zero Layer 2 slopes.
@@ -92,7 +93,8 @@ def _bundle(index: int) -> dict[str, Any]:
         + ((index % 5) - 2) * 0.002
     )
     # Retain a small, balanced minority of papers with sign-reversed outcomes.
-    if group_index % 101 == 7:
+    minority_group = 1 if total_papers < 100 else 7
+    if group_index % 101 == minority_group:
         effect = -0.9 - 0.02 * category_index
 
     control = [80.0, 81.0, 82.0, 83.0, 84.0, 84.0, 84.0]
@@ -205,7 +207,7 @@ def main() -> int:
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / "causal_ready_bundle.json"
         target.write_text(
-            json.dumps(_bundle(index), ensure_ascii=False, separators=(",", ":")),
+            json.dumps(_bundle(index, args.papers), ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
 
