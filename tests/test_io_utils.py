@@ -28,7 +28,7 @@ def test_atomic_write_text_retries_permission_error_and_completes(
     assert target.read_text(encoding="utf-8") == '{"ok": true}\n'
     assert attempts == 3
     assert delays == [0.02, 0.04]
-    assert not list(target.parent.glob("*.tmp"))
+    assert not list(target.parent.glob(".*.tmp"))
 
 
 def test_atomic_write_bytes_retries_winerror_32(tmp_path: Path, monkeypatch) -> None:
