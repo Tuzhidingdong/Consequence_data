@@ -5,10 +5,6 @@ from __future__ import annotations
 
 import argparse
 import json
-try:
-    import resource
-except ImportError:  # pragma: no cover - Windows
-    resource = None
 import tempfile
 import threading
 import time
@@ -80,8 +76,9 @@ def _bundle(index: int) -> dict[str, Any]:
         "additive_concentration": _slot("additive_concentration", 0.5, "wt%"),
         "cycle_count": _slot("cycle_count", cycle_count, "cycles"),
     }
-    # Pressure is a partially unreported shared cause: 25% reported, 75% missing.
-    if index % 4 == 0:
+    slots["reference_material"] = _slot("reference_material", "R1")
+    # Pressure is a partially unreported shared cause: 25% reported in each category.
+    if (index // 2) % 4 == 0:
         slots["pressure"] = _slot("pressure", latent_pressure, "a.u.")
 
     # A deterministic linear dose/temperature gradient supplies non-zero Layer 2 slopes.
@@ -168,20 +165,6 @@ class _PeakRssSampler:
         self._stop.set()
         self._thread.join()
         return self.peak_bytes / (1024 * 1024)
-
-
-def _peak_memory_mb() -> float:
-    try:
-        if resource is None:
-            raise AttributeError("resource module is unavailable")
-        value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        # Linux reports KiB; macOS reports bytes.
-        if value > 10**8:
-            return value / (1024 * 1024)
-        return value / 1024
-    except (AttributeError, ImportError):
-        _current, peak = tracemalloc.get_traced_memory()
-        return peak / (1024 * 1024)
 
 
 def main() -> int:
