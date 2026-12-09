@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import resource
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None
 import tempfile
 import time
 import tracemalloc
@@ -86,6 +88,8 @@ def _bundle(index: int) -> dict[str, Any]:
 
 def _peak_memory_mb() -> float:
     try:
+        if resource is None:
+            raise AttributeError("resource module is unavailable")
         value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         # Linux reports KiB; macOS reports bytes.
         if value > 10**8:
@@ -160,7 +164,11 @@ def main() -> int:
             item.get("processed_from_cache") is True
             for item in json.loads((output / "run_manifest.json").read_text(encoding="utf-8"))["bundles"].values()
         ),
-        "resumed_summary_matches": first.summary() == second.summary(),
+        "resumed_summary_matches": {
+            key: value for key, value in first.summary().items() if key != "duration_s"
+        } == {
+            key: value for key, value in second.summary().items() if key != "duration_s"
+        },
     }
     result = {
         "papers": args.papers,

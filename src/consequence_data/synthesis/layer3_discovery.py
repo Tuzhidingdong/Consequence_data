@@ -127,7 +127,12 @@ def detect_contradictions(
                 continue
             if _paper(left) == _paper(right):
                 continue
-            if not (_shared_key(left).keys() & _shared_key(right).keys()):
+            shared_left, shared_right = _shared_key(left), _shared_key(right)
+            overlap = sorted(
+                slot for slot in shared_left.keys() & shared_right.keys()
+                if shared_left[slot] == shared_right[slot]
+            )
+            if not overlap:
                 continue
             metrics = sorted(set(left.outcome_deltas) & set(right.outcome_deltas))
             for metric in metrics:
@@ -171,7 +176,7 @@ def detect_contradictions(
                     },
                     "delta_y_difference_left_minus_right": difference,
                     "candidate_hidden_confounders": _hidden_slots(left, right, profile),
-                    "shared_control_overlap": sorted(_shared_key(left).keys() & _shared_key(right).keys()),
+                    "shared_control_overlap": overlap,
                     "diagnostic": (
                         "Opposite signed effects both exceed the configured minimum magnitude."
                         if alert_type == "SIGN_FLIP"
@@ -318,6 +323,17 @@ def _expand_tier_variables(profile: Profile, available: set[str]) -> dict[str, i
                 matches = [name for name in available if name.startswith("intervention_category=")]
             elif variable in {"outcome", "outcomes"}:
                 matches = [name for name in available if name.startswith("outcome:")]
+            elif variable in {"shared_controls", "confounders"}:
+                matches = [
+                    name for name in available
+                    if any(name == slot or name.startswith(slot + "=") for slot in profile.synthesis.core_confounder_slots)
+                ]
+            elif variable in {"modifiers", "effect_modifiers"}:
+                modifier_slots = {item.slot for item in profile.effect_modifiers}
+                matches = [
+                    name for name in available
+                    if any(name == slot or name.startswith(slot + "=") for slot in modifier_slots)
+                ]
             else:
                 matches = [
                     name for name in available
@@ -337,15 +353,28 @@ def _build_nodes(
     categories: dict[str, set[str]] = defaultdict(set)
     raw["intervention_category"] = []
     kinds["intervention_category"] = "categorical"
+    modifier_slots = {modifier.slot for modifier in profile.effect_modifiers}
     for modifier in profile.effect_modifiers:
         raw[modifier.slot] = []
         kinds[modifier.slot] = modifier.kind
+    shared_slots = [slot for slot in profile.synthesis.core_confounder_slots if slot not in modifier_slots]
+    for slot in shared_slots:
+        raw[slot] = []
     for record in records:
         raw["intervention_category"].append(record.intervention_category)
         for modifier in profile.effect_modifiers:
             entry = record.effect_modifier_values.get(modifier.slot, {})
             value = entry.get("value") if entry.get("status") == "REPORTED" else None
             raw[modifier.slot].append(value)
+        shared_values = {
+            slot: value for slot, status, value, _unit, _level in record.shared_controls
+            if status == "REPORTED"
+        }
+        for slot in shared_slots:
+            raw[slot].append(shared_values.get(slot))
+    for slot in shared_slots:
+        known = [value for value in raw[slot] if value is not None]
+        kinds[slot] = "continuous" if known and all(_finite(value) is not None for value in known) else "categorical"
     for metric in sorted({metric for record in records for metric in record.outcome_deltas}):
         key = "outcome:" + metric
         raw[key] = [_delta(record, metric) for record in records]
@@ -443,8 +472,6 @@ def discover_constrained_graph(
     for index, left_name in enumerate(names):
         for right_name in names[index + 1:]:
             left_tier, right_tier = tier_map[left_name], tier_map[right_name]
-            if left_tier > right_tier:
-                continue
             conditioning = [
                 nodes[name] for name in names
                 if name not in {left_name, right_name}

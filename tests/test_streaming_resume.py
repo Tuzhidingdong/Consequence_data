@@ -51,7 +51,9 @@ def test_streaming_chunk_flush_and_resume_are_idempotent(tmp_path: Path) -> None
     second_paths = write_outputs(second, output, stream_chunk_size=1)
     resumed = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert all(item["processed_from_cache"] is True for item in resumed["bundles"].values())
-    assert first.summary() == second.summary()
+    first_summary = {key: value for key, value in first.summary().items() if key != "duration_s"}
+    second_summary = {key: value for key, value in second.summary().items() if key != "duration_s"}
+    assert first_summary == second_summary
     assert first_paths["outcomes_csv"].read_bytes() == second_paths["outcomes_csv"].read_bytes()
     assert first_paths["within_panel_contrasts"].read_bytes() == second_paths["within_panel_contrasts"].read_bytes()
 
