@@ -169,8 +169,14 @@ def test_pag_marks_high_missing_common_cause_bidirected() -> None:
     from consequence_data.config import EffectModifier
 
     base = _profile()
+    tiers = [
+        tier.model_copy(update={"variables": [*tier.variables, "pressure"]})
+        if tier.tier == 1 else tier
+        for tier in base.causal_tiers
+    ]
     profile = base.model_copy(update={
         "effect_modifiers": [*base.effect_modifiers, EffectModifier(slot="pressure", kind="continuous")],
+        "causal_tiers": tiers,
         "layer3_missing_confounder_threshold": 0.5,
     })
     records = [
