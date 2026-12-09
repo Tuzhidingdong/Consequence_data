@@ -1,24 +1,17 @@
-"""Same-panel contrast engine.
-
-For every pair of admitted series inside one panel the engine compares:
-
-* documented condition values (shared slots that differ / are one-sided), and
-* the aligned curve shape on a common x grid (overlap ratio, deltas).
-
-The classification distinguishes real contrasts from pseudo contrasts (two
-curves presented as a comparison although every shared condition is identical)
-and from unsupported contrasts (curves differ without any documented condition
-difference). No classification claims causality on its own.
-"""
+"""Same-panel descriptive and signed contrast engines."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
 from .config import Profile
-from .schema import Panel, Series
+from .normalization import normalize_label
+from .operators import OutcomeResult
+from .schema import ConditionSlot, Panel, Series
 
 CLASS_REAL = "REAL_CONTRAST"
 CLASS_PSEUDO = "PSEUDO_CONTRAST"
@@ -44,6 +37,34 @@ class ContrastPair:
     reasons: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class RoleResolution:
+    control: Series | None
+    treatment: Series | None
+    control_basis: str
+    intervention_delta_raw: str | None = None
+    gradient_slot: str | None = None
+
+
+@dataclass(frozen=True)
+class WithinPanelContrastRecord:
+    bundle: str
+    paper_id: str | None
+    panel_id: str
+    series_a: str
+    series_b: str
+    control_series_id: str | None
+    treatment_series_id: str | None
+    control_basis: str
+    intervention_category: str | None
+    intervention_delta_raw: str | None
+    shared_controls: tuple[tuple[str, str, str, str, str], ...]
+    not_reported_confounders: tuple[str, ...]
+    confounder_statuses: tuple[tuple[str, str], ...]
+    outcome_deltas: dict[str, dict[str, Any]]
+    survival_relations: dict[str, str]
+
+
 def _signature(panel: Panel, series: Series) -> dict[str, tuple[str, str, str]]:
     effective = panel.effective_slots(series)
     return {
@@ -58,8 +79,7 @@ def _compare_conditions(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     shared = sorted(set(left) & set(right))
     differences = tuple(
-        slot
-        for slot in shared
+        slot for slot in shared
         if left[slot][0] != right[slot][0] or left[slot][1] != right[slot][1]
     )
     one_sided = tuple(sorted(slot for slot in set(left) | set(right) if (slot in left) != (slot in right)))
@@ -89,63 +109,46 @@ def _interp(x: list[float], y: list[float], grid: np.ndarray) -> np.ndarray | No
 def compare_series(
     bundle: str, panel: Panel, left: Series, right: Series, profile: Profile
 ) -> ContrastPair:
-    """Compare one ordered pair of series deterministically."""
+    """Compare one ordered pair using condition deltas and common-grid shape."""
     signature_left = _signature(panel, left)
     signature_right = _signature(panel, right)
     differences, one_sided = _compare_conditions(signature_left, signature_right)
-
     reasons: list[str] = []
     if left.y_unit and right.y_unit and left.y_unit != right.y_unit:
         return ContrastPair(
             bundle, panel.panel_id, left.series_id, right.series_id, CLASS_INCOMPATIBLE,
-            differences, one_sided, 0, None, None, None,
-            ("different y units",),
+            differences, one_sided, 0, None, None, None, ("different y units",),
         )
-
     paired_left = left.curve.paired()
     paired_right = right.curve.paired()
+    if len(paired_left) < 2 or len(paired_right) < 2:
+        return ContrastPair(
+            bundle, panel.panel_id, left.series_id, right.series_id, CLASS_INSUFFICIENT,
+            differences, one_sided, 0, None, None, None, ("fewer than two paired points",),
+        )
     x_left = [item[0] for item in paired_left]
     y_left = [item[1] for item in paired_left]
     x_right = [item[0] for item in paired_right]
     y_right = [item[1] for item in paired_right]
-
-    if len(paired_left) < 2 or len(paired_right) < 2:
-        reasons.append("fewer than two paired points")
-        return ContrastPair(
-            bundle, panel.panel_id, left.series_id, right.series_id,
-            CLASS_INSUFFICIENT, differences, one_sided, 0, None, None, None,
-            tuple(reasons),
-        )
-
-    low = max(min(x_left), min(x_right))
-    high = min(max(x_left), max(x_right))
+    low, high = max(min(x_left), min(x_right)), min(max(x_left), max(x_right))
     if high <= low:
-        reasons.append("no common x range")
         return ContrastPair(
-            bundle, panel.panel_id, left.series_id, right.series_id,
-            CLASS_INSUFFICIENT, differences, one_sided, 0, None, None, None,
-            tuple(reasons),
+            bundle, panel.panel_id, left.series_id, right.series_id, CLASS_INSUFFICIENT,
+            differences, one_sided, 0, None, None, None, ("no common x range",),
         )
-
     grid = np.linspace(low, high, int(profile.contrast.grid_size))
-    values_left = _interp(x_left, y_left, grid)
-    values_right = _interp(x_right, y_right, grid)
+    values_left, values_right = _interp(x_left, y_left, grid), _interp(x_right, y_right, grid)
     if values_left is None or values_right is None:
-        reasons.append("cannot interpolate on the common grid")
         return ContrastPair(
-            bundle, panel.panel_id, left.series_id, right.series_id,
-            CLASS_INSUFFICIENT, differences, one_sided, 0, None, None, None,
-            tuple(reasons),
+            bundle, panel.panel_id, left.series_id, right.series_id, CLASS_INSUFFICIENT,
+            differences, one_sided, 0, None, None, None, ("cannot interpolate on the common grid",),
         )
-
     delta = np.abs(values_left - values_right)
     span = max(float(np.ptp(values_left)), float(np.ptp(values_right)), 1e-12)
     close = delta <= profile.contrast.tolerance * span
     overlap = float(np.mean(close))
     overlap_points = int(np.count_nonzero(close))
-    mean_delta = float(np.mean(delta))
-    max_delta = float(np.max(delta))
-
+    mean_delta, max_delta = float(np.mean(delta)), float(np.max(delta))
     if differences:
         reasons.append("documented condition values differ")
         if overlap >= profile.contrast.pseudo_overlap:
@@ -163,20 +166,9 @@ def compare_series(
             reasons.append("curves diverge without condition evidence")
     if one_sided:
         reasons.append("some conditions are one-sided")
-
     return ContrastPair(
-        bundle=bundle,
-        panel_id=panel.panel_id,
-        series_a=left.series_id,
-        series_b=right.series_id,
-        classification=classification,
-        condition_differences=differences,
-        one_sided_conditions=one_sided,
-        overlap_points=overlap_points,
-        overlap_ratio=overlap,
-        mean_abs_delta=mean_delta,
-        max_abs_delta=max_delta,
-        reasons=tuple(reasons),
+        bundle, panel.panel_id, left.series_id, right.series_id, classification,
+        differences, one_sided, overlap_points, overlap, mean_delta, max_delta, tuple(reasons),
     )
 
 
@@ -186,13 +178,9 @@ def compare_panel(
     profile: Profile,
     allowed_ids: set[str] | None = None,
 ) -> list[ContrastPair]:
-    """Compare every eligible pair in a panel in deterministic order."""
+    """Compare eligible pairs in deterministic order."""
     series = sorted(
-        (
-            item
-            for item in panel.series
-            if item.curve.points and (allowed_ids is None or item.series_id in allowed_ids)
-        ),
+        (item for item in panel.series if item.curve.points and (allowed_ids is None or item.series_id in allowed_ids)),
         key=lambda item: item.series_id,
     )
     pairs = [
@@ -201,3 +189,239 @@ def compare_panel(
         for j in range(i + 1, len(series))
     ][: profile.contrast.max_pairs_per_panel]
     return [compare_series(bundle, panel, left, right, profile) for left, right in pairs]
+
+
+def _label(series: Series) -> str:
+    return (series.object_name or series.series_label or "").strip()
+
+
+def _tokens(value: str) -> list[tuple[str, int, int]]:
+    return [(match.group(0).casefold(), match.start(), match.end()) for match in re.finditer(r"[\w.]+", value, flags=re.UNICODE)]
+
+
+def _subset_delta(base: str, augmented: str) -> str | None:
+    base_tokens, augmented_tokens = _tokens(base), _tokens(augmented)
+    if not base_tokens or len(base_tokens) >= len(augmented_tokens):
+        return None
+    remaining = list(augmented_tokens)
+    for token, _, _ in base_tokens:
+        index = next((i for i, item in enumerate(remaining) if item[0] == token), None)
+        if index is None:
+            return None
+        remaining.pop(index)
+    if not remaining:
+        return None
+    start = min(item[1] for item in remaining)
+    connector = augmented.rfind("+", 0, start)
+    if connector >= 0 and not augmented[connector + 1:start].strip():
+        start = connector
+    return augmented[start: max(item[2] for item in remaining)].strip()
+
+
+def _number(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if np.isfinite(number) else None
+
+
+def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -> RoleResolution:
+    """Resolve roles without inventing a baseline when evidence is ambiguous."""
+    left_slots, right_slots = panel.effective_slots(left), panel.effective_slots(right)
+
+    absent_left = sorted(slot for slot, item in left_slots.items() if item.status == "EXPLICIT_ABSENT")
+    absent_right = sorted(slot for slot, item in right_slots.items() if item.status == "EXPLICIT_ABSENT")
+    if absent_left and not absent_right:
+        slot = absent_left[0]
+        return RoleResolution(left, right, "CONTROL_EXPLICIT_ABSENT", slot)
+    if absent_right and not absent_left:
+        slot = absent_right[0]
+        return RoleResolution(right, left, "CONTROL_EXPLICIT_ABSENT", slot)
+
+    label_left, label_right = _label(left), _label(right)
+    delta = _subset_delta(label_left, label_right)
+    if delta:
+        return RoleResolution(left, right, "CONTROL_SUBSET_BASELINE", delta)
+    delta = _subset_delta(label_right, label_left)
+    if delta:
+        return RoleResolution(right, left, "CONTROL_SUBSET_BASELINE", delta)
+
+    baseline_pattern = profile.normalization.baseline_regex
+    matches_left = bool(label_left and re.search(baseline_pattern, label_left, flags=re.IGNORECASE))
+    matches_right = bool(label_right and re.search(baseline_pattern, label_right, flags=re.IGNORECASE))
+    if matches_left != matches_right:
+        if matches_left:
+            return RoleResolution(left, right, "CONTROL_REGEX_MATCHED", label_right or None)
+        return RoleResolution(right, left, "CONTROL_REGEX_MATCHED", label_left or None)
+
+    gradient_candidates: list[tuple[str, float, float, str]] = []
+    for slot in sorted(set(left_slots) & set(right_slots)):
+        values = []
+        unit = ""
+        for candidate in panel.series:
+            item = panel.effective_slots(candidate).get(slot)
+            if item is not None and item.status == "REPORTED" and item.value is not None:
+                number = _number(item.value)
+                if number is not None:
+                    values.append(number)
+                    unit = item.unit or unit
+        if len(set(values)) >= 3:
+            a, b = _number(left_slots[slot].value), _number(right_slots[slot].value)
+            if a is not None and b is not None and a != b:
+                gradient_candidates.append((slot, a, b, unit))
+    if gradient_candidates:
+        slot, a, b, unit = sorted(gradient_candidates)[0]
+        low_series, high_series = (left, right) if a < b else (right, left)
+        high = max(a, b)
+        raw_delta = f"{slot}={high:g}{(' ' + unit) if unit else ''}"
+        return RoleResolution(low_series, high_series, "DOSE_RESPONSE_GROUP", raw_delta, slot)
+
+    return RoleResolution(None, None, "HEAD_TO_HEAD_CONTRAST", None)
+
+
+def _is_suspect(slot: str, item: ConditionSlot | None, profile: Profile) -> bool:
+    if item is None or item.status != "REPORTED" or item.value is None:
+        return False
+    bounds = profile.overbinding.plausible_test_ranges.get(slot)
+    scopes = profile.overbinding.suspect_overbinding_scopes.get(slot, [])
+    value = _number(item.value)
+    return bool(bounds and item.source_level in scopes and value is not None and not (bounds[0] <= value <= bounds[1]))
+
+
+def _status_for(slot: str, item: ConditionSlot | None, profile: Profile) -> str:
+    if _is_suspect(slot, item, profile):
+        return "SUSPECT_OVERBINDING"
+    if item is None or item.status in (None, "NOT_REPORTED", "CONFLICTING_EVIDENCE"):
+        return "NOT_REPORTED"
+    if item.status == "EXPLICIT_ABSENT":
+        return "EXPLICIT_ABSENT"
+    if item.status == "REPORTED" and item.value is not None:
+        return "REPORTED"
+    return "NOT_REPORTED"
+
+
+def _shared_controls(
+    panel: Panel, left: Series, right: Series, profile: Profile
+) -> tuple[tuple[str, str, str, str, str], ...]:
+    a, b = panel.effective_slots(left), panel.effective_slots(right)
+    rows = []
+    for slot in sorted(set(a) & set(b)):
+        left_item, right_item = a[slot], b[slot]
+        if (
+            _status_for(slot, left_item, profile) == "REPORTED"
+            and _status_for(slot, right_item, profile) == "REPORTED"
+            and left_item.value_key() == right_item.value_key()
+            and (left_item.unit or "") == (right_item.unit or "")
+        ):
+            rows.append((slot, "REPORTED", left_item.value_key(), left_item.unit or "", left_item.source_level or ""))
+    return tuple(rows)
+
+
+def _confounder_ledger(
+    panel: Panel, left: Series, right: Series, profile: Profile
+) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
+    a, b = panel.effective_slots(left), panel.effective_slots(right)
+    not_reported, statuses = [], []
+    for slot in sorted(profile.synthesis.core_confounder_slots):
+        status_a, status_b = _status_for(slot, a.get(slot), profile), _status_for(slot, b.get(slot), profile)
+        if status_a == status_b:
+            status = status_a
+        elif "SUSPECT_OVERBINDING" in (status_a, status_b):
+            status = "SUSPECT_OVERBINDING"
+        elif "EXPLICIT_ABSENT" in (status_a, status_b):
+            status = "EXPLICIT_ABSENT"
+        else:
+            status = "NOT_REPORTED"
+        statuses.append((slot, status))
+        if status != "REPORTED":
+            not_reported.append(f"{slot}:{status}")
+    return tuple(not_reported), tuple(statuses)
+
+
+def build_within_panel_contrasts(
+    bundle: str,
+    panel: Panel,
+    profile: Profile,
+    outcomes_by_series: dict[str, dict[str, OutcomeResult]],
+    *,
+    allowed_ids: set[str] | None = None,
+) -> list[WithinPanelContrastRecord]:
+    """Build signed contrast records from admitted series in one panel."""
+    series = sorted(
+        (item for item in panel.series if item.curve.points and (allowed_ids is None or item.series_id in allowed_ids)),
+        key=lambda item: item.series_id,
+    )
+    records: list[WithinPanelContrastRecord] = []
+    for index_a in range(len(series)):
+        for index_b in range(index_a + 1, len(series)):
+            left, right = series[index_a], series[index_b]
+            roles = role_resolver(panel, left, right, profile)
+            shared = _shared_controls(panel, left, right, profile)
+            not_reported, ledger = _confounder_ledger(panel, left, right, profile)
+            deltas: dict[str, dict[str, Any]] = {}
+            survival: dict[str, str] = {}
+            if roles.control is not None and roles.treatment is not None:
+                control_results = outcomes_by_series.get(roles.control.series_id, {})
+                treatment_results = outcomes_by_series.get(roles.treatment.series_id, {})
+                for metric in sorted(set(control_results) & set(treatment_results)):
+                    control, treatment = control_results[metric], treatment_results[metric]
+                    value = None
+                    status = "OUTCOME_UNAVAILABLE"
+                    if control.value is not None and treatment.value is not None:
+                        value, status = float(treatment.value - control.value), "OK"
+                    elif treatment.value is None:
+                        status = treatment.status
+                    elif control.value is None:
+                        status = control.status
+                    deltas[metric] = {
+                        "delta_y": value,
+                        "status": status,
+                        "control_value": control.value,
+                        "treatment_value": treatment.value,
+                        "control_dispersion": control.dispersion,
+                        "treatment_dispersion": treatment.dispersion,
+                        "control_n": control.n_points_used,
+                        "treatment_n": treatment.n_points_used,
+                        "control_right_censored": control.is_right_censored,
+                        "treatment_right_censored": treatment.is_right_censored,
+                    }
+                    metric_spec = profile.outcomes.get(metric)
+                    if metric_spec is not None and metric_spec.operator == "threshold_survival_x":
+                        if treatment.is_right_censored and control.is_right_censored:
+                            relation = "BOTH_CENSORED_INDETERMINATE"
+                        elif treatment.is_right_censored:
+                            relation = "TREATMENT_DOMINATES_LOWER_BOUND"
+                        elif control.is_right_censored:
+                            relation = "CONTROL_DOMINATES_LOWER_BOUND"
+                        else:
+                            relation = "UNCENSORED_EXACT"
+                        survival[metric] = relation
+
+            raw_label = _label(roles.treatment) if roles.treatment is not None else roles.intervention_delta_raw or ""
+            normalized = normalize_label(raw_label, profile) if raw_label else None
+            category = normalized.intervention_category if normalized else None
+            if category is None and roles.control_basis == "DOSE_RESPONSE_GROUP":
+                category = roles.gradient_slot
+            records.append(
+                WithinPanelContrastRecord(
+                    bundle=bundle,
+                    paper_id=panel.paper_id,
+                    panel_id=panel.panel_id,
+                    series_a=left.series_id,
+                    series_b=right.series_id,
+                    control_series_id=roles.control.series_id if roles.control else None,
+                    treatment_series_id=roles.treatment.series_id if roles.treatment else None,
+                    control_basis=roles.control_basis,
+                    intervention_category=category,
+                    intervention_delta_raw=roles.intervention_delta_raw,
+                    shared_controls=shared,
+                    not_reported_confounders=not_reported,
+                    confounder_statuses=ledger,
+                    outcome_deltas=deltas,
+                    survival_relations=survival,
+                )
+            )
+            if len(records) >= profile.contrast.max_pairs_per_panel:
+                return records
+    return records

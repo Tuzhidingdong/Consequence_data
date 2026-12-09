@@ -1,36 +1,29 @@
 # Consequence_data
 
-Deterministic within-panel causal evidence engine for digitized curve bundles.
+Deterministic downstream evidence and cross-paper synthesis engine for existing V5.3.4 digitized curve bundles.
 
-The package ingests `causal_ready_bundle.json` documents exactly as produced by
-the upstream digitization pipeline, validates them against a strict Pydantic v2
-schema, runs four admission gates, and emits deterministic audit artifacts.
+The package preserves the upstream causal_ready_bundle.json contract and prunes redundant/debug/free-text fields during parsing with object_pairs_hook. It applies four ordered admission levels, computes Profile-declared deterministic outcomes, resolves signed within-panel comparisons, and aggregates records across papers.
 
 ## Install
 
-```
-python -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
-```
+    python -m venv .venv
+    .venv\Scripts\python -m pip install -e ".[dev]"
 
 ## CLI
 
-```
-consequence run --input-dir <bundle_dir> --profile profiles/azib_ce_v1.yaml --out-dir <out_dir>
-consequence validate --profile profiles/azib_ce_v1.yaml
-```
+    consequence validate --profile profiles/azib_ce_v1.yaml
+    consequence run --input-dir <bundle_dir> --profile profiles/azib_ce_v1.yaml --out-dir <out_dir>
 
-`consequence run` writes three artifacts into `--out-dir`:
+## Artifacts
 
-- `ingestion_audit_report.md`
-- `deterministic_outcomes.csv`
-- `mvp_within_panel_causal_evidence.md`
+- ingestion_audit_report.md
+- deterministic_outcomes.csv
+- deterministic_outcomes.parquet
+- mvp_within_panel_causal_evidence.md
+- within_panel_contrasts.json
+- cross_paper_synthesis_report.md
+- cross_paper_synthesis_report.json
 
-## Design
+## Architecture
 
-- The kernel is domain-neutral. All scientific vocabulary, units, bounds and
-  required condition slots live in a profile YAML.
-- Redundant and free-text fields are pruned while the JSON is being parsed, so
-  the full upstream bundle is never materialized in memory.
-- Outputs are byte-for-byte deterministic: every collection is sorted and every
-  float is formatted with a fixed representation.
+The Python kernel is domain-neutral. Scientific terminology, units, bounds, intervention mappings, outcome definitions and synthesis strata live in Profile YAML. The standard path is deterministic and has no LLM dependency. Bundles are opened read-only; no upstream Figure_digitization code or data is changed.

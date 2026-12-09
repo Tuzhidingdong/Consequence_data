@@ -1,0 +1,698 @@
+{
+  "schema_version": "3",
+  "filters": {
+    "paper_id": "paper_001"
+  },
+  "panels": [
+    {
+      "panel_id": "p001_pair",
+      "figure_id": "fig1",
+      "paper_id": "paper_001",
+      "panel_contrast_group_id": "p001_pair",
+      "shared_controls": {
+        "current_density": {
+          "slot": "current_density",
+          "status": "REPORTED",
+          "value": 1,
+          "unit": "mA/cm2",
+          "source_level": "SERIES",
+          "source_span": {
+            "level": "SERIES",
+            "start": 0,
+            "end": 5
+          }
+        },
+        "areal_capacity": {
+          "slot": "areal_capacity",
+          "status": "REPORTED",
+          "value": 1,
+          "unit": "mAh cm-2",
+          "source_level": "SERIES",
+          "source_span": {
+            "level": "SERIES",
+            "start": 0,
+            "end": 5
+          }
+        },
+        "electrolyte": {
+          "slot": "electrolyte",
+          "status": "REPORTED",
+          "value": "1 M ZnSO4",
+          "unit": null,
+          "source_level": "SERIES",
+          "source_span": {
+            "level": "SERIES",
+            "start": 0,
+            "end": 5
+          }
+        },
+        "temperature": {
+          "slot": "temperature",
+          "status": "REPORTED",
+          "value": 25,
+          "unit": "°C",
+          "source_level": "PAPER",
+          "source_span": {
+            "level": "PAPER",
+            "start": 0,
+            "end": 5
+          }
+        },
+        "cycle_count": {
+          "slot": "cycle_count",
+          "status": "CONFLICTING_EVIDENCE",
+          "value": null,
+          "unit": null,
+          "source_level": "PAPER",
+          "source_span": {
+            "level": "PAPER",
+            "start": 0,
+            "end": 5
+          }
+        }
+      },
+      "contrast_variables": {},
+      "causal_readiness": "READY",
+      "causal_readiness_reasons": [],
+      "series": [
+        {
+          "series_id": "p001_control",
+          "data_object": {
+            "technique": "curve",
+            "object_name": "1 M ZnSO4",
+            "series_label": "p001_control"
+          },
+          "conditions": {
+            "rule_bound_conditions": {}
+          },
+          "raw_curve": {
+            "status": "AVAILABLE",
+            "points": [
+              {
+                "x": 0,
+                "y": 99.32000000000001,
+                "pixel_x": 0,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 1,
+                "y": 99.4,
+                "pixel_x": 10,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 2,
+                "y": 110,
+                "pixel_x": 20,
+                "pixel_y": -10,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 3,
+                "y": 99.32000000000001,
+                "pixel_x": 30,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 4,
+                "y": 99.4,
+                "pixel_x": 40,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 5,
+                "y": 99.48,
+                "pixel_x": 50,
+                "pixel_y": 0.519999999999996,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 6,
+                "y": 99.32000000000001,
+                "pixel_x": 60,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 7,
+                "y": 99.4,
+                "pixel_x": 70,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 8,
+                "y": 99.48,
+                "pixel_x": 80,
+                "pixel_y": 0.519999999999996,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 9,
+                "y": 99.32000000000001,
+                "pixel_x": 90,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 10,
+                "y": 93.5,
+                "pixel_x": 100,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 11,
+                "y": 93.5,
+                "pixel_x": 110,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 12,
+                "y": 93.5,
+                "pixel_x": 120,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 13,
+                "y": 93.5,
+                "pixel_x": 130,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 14,
+                "y": 93.5,
+                "pixel_x": 140,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 15,
+                "y": 93.5,
+                "pixel_x": 150,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 16,
+                "y": 93.5,
+                "pixel_x": 160,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 17,
+                "y": 93.5,
+                "pixel_x": 170,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 18,
+                "y": 93.5,
+                "pixel_x": 180,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 19,
+                "y": 93.5,
+                "pixel_x": 190,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 20,
+                "y": 93.5,
+                "pixel_x": 200,
+                "pixel_y": 6.5,
+                "y_mapping_status": "ASSIGNED"
+              }
+            ]
+          },
+          "trace_provenance": {
+            "metadata": {
+              "plot_box_pixels": [
+                0,
+                0,
+                200,
+                120
+              ],
+              "y_signal_mode": "ABSOLUTE",
+              "condition_contexts": {
+                "paper": "synthetic-only"
+              }
+            }
+          }
+        },
+        {
+          "series_id": "p001_treatment",
+          "data_object": {
+            "technique": "curve",
+            "object_name": "1 M ZnSO4 + 2 mM BBI",
+            "series_label": "p001_treatment"
+          },
+          "conditions": {
+            "rule_bound_conditions": {
+              "additive_concentration": {
+                "slot": "additive_concentration",
+                "status": "REPORTED",
+                "value": 2,
+                "unit": "mM",
+                "source_level": "SERIES",
+                "source_span": {
+                  "level": "SERIES",
+                  "start": 0,
+                  "end": 5
+                }
+              }
+            }
+          },
+          "raw_curve": {
+            "status": "AVAILABLE",
+            "points": [
+              {
+                "x": 0,
+                "y": 99.72000000000001,
+                "pixel_x": 0,
+                "pixel_y": 0.2799999999999869,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 1,
+                "y": 99.80000000000001,
+                "pixel_x": 10,
+                "pixel_y": 0.19999999999998863,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 2,
+                "y": 99.88000000000001,
+                "pixel_x": 20,
+                "pixel_y": 0.11999999999999034,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 3,
+                "y": 99.72000000000001,
+                "pixel_x": 30,
+                "pixel_y": 0.2799999999999869,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 4,
+                "y": 99.80000000000001,
+                "pixel_x": 40,
+                "pixel_y": 0.19999999999998863,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 5,
+                "y": 99.88000000000001,
+                "pixel_x": 50,
+                "pixel_y": 0.11999999999999034,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 6,
+                "y": 99.72000000000001,
+                "pixel_x": 60,
+                "pixel_y": 0.2799999999999869,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 7,
+                "y": 99.80000000000001,
+                "pixel_x": 70,
+                "pixel_y": 0.19999999999998863,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 8,
+                "y": 99.88000000000001,
+                "pixel_x": 80,
+                "pixel_y": 0.11999999999999034,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 9,
+                "y": 99.72000000000001,
+                "pixel_x": 90,
+                "pixel_y": 0.2799999999999869,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 10,
+                "y": 99.80000000000001,
+                "pixel_x": 100,
+                "pixel_y": 0.19999999999998863,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 11,
+                "y": 99.88000000000001,
+                "pixel_x": 110,
+                "pixel_y": 0.11999999999999034,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 12,
+                "y": 99.72000000000001,
+                "pixel_x": 120,
+                "pixel_y": 0.2799999999999869,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 13,
+                "y": 99.80000000000001,
+                "pixel_x": 130,
+                "pixel_y": 0.19999999999998863,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 14,
+                "y": 99.88000000000001,
+                "pixel_x": 140,
+                "pixel_y": 0.11999999999999034,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 15,
+                "y": 99.72000000000001,
+                "pixel_x": 150,
+                "pixel_y": 0.2799999999999869,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 16,
+                "y": 99.80000000000001,
+                "pixel_x": 160,
+                "pixel_y": 0.19999999999998863,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 17,
+                "y": 99.88000000000001,
+                "pixel_x": 170,
+                "pixel_y": 0.11999999999999034,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 18,
+                "y": 99.72000000000001,
+                "pixel_x": 180,
+                "pixel_y": 0.2799999999999869,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 19,
+                "y": 99.80000000000001,
+                "pixel_x": 190,
+                "pixel_y": 0.19999999999998863,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 20,
+                "y": 99.88000000000001,
+                "pixel_x": 200,
+                "pixel_y": 0.11999999999999034,
+                "y_mapping_status": "ASSIGNED"
+              }
+            ]
+          },
+          "trace_provenance": {
+            "metadata": {
+              "plot_box_pixels": [
+                0,
+                0,
+                200,
+                120
+              ],
+              "y_signal_mode": "ABSOLUTE",
+              "condition_contexts": {
+                "paper": "synthetic-only"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "panel_id": "p001_single",
+      "figure_id": "fig1",
+      "paper_id": "paper_001",
+      "panel_contrast_group_id": "p001_single",
+      "shared_controls": {
+        "current_density": {
+          "slot": "current_density",
+          "status": "REPORTED",
+          "value": 1,
+          "unit": "mA/cm2",
+          "source_level": "SERIES",
+          "source_span": {
+            "level": "SERIES",
+            "start": 0,
+            "end": 5
+          }
+        },
+        "areal_capacity": {
+          "slot": "areal_capacity",
+          "status": "REPORTED",
+          "value": 1,
+          "unit": "mAh cm-2",
+          "source_level": "SERIES",
+          "source_span": {
+            "level": "SERIES",
+            "start": 0,
+            "end": 5
+          }
+        },
+        "electrolyte": {
+          "slot": "electrolyte",
+          "status": "REPORTED",
+          "value": "1 M ZnSO4",
+          "unit": null,
+          "source_level": "SERIES",
+          "source_span": {
+            "level": "SERIES",
+            "start": 0,
+            "end": 5
+          }
+        },
+        "temperature": {
+          "slot": "temperature",
+          "status": "REPORTED",
+          "value": 25,
+          "unit": "°C",
+          "source_level": "PAPER",
+          "source_span": {
+            "level": "PAPER",
+            "start": 0,
+            "end": 5
+          }
+        },
+        "cycle_count": {
+          "slot": "cycle_count",
+          "status": "CONFLICTING_EVIDENCE",
+          "value": null,
+          "unit": null,
+          "source_level": "PAPER",
+          "source_span": {
+            "level": "PAPER",
+            "start": 0,
+            "end": 5
+          }
+        }
+      },
+      "contrast_variables": {},
+      "causal_readiness": "READY",
+      "causal_readiness_reasons": [],
+      "series": [
+        {
+          "series_id": "p001_single_series",
+          "data_object": {
+            "technique": "curve",
+            "object_name": "single sample",
+            "series_label": "p001_single_series"
+          },
+          "conditions": {
+            "rule_bound_conditions": {}
+          },
+          "raw_curve": {
+            "status": "AVAILABLE",
+            "points": [
+              {
+                "x": 0,
+                "y": 99.32000000000001,
+                "pixel_x": 0,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 1,
+                "y": 99.4,
+                "pixel_x": 10,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 2,
+                "y": 99.48,
+                "pixel_x": 20,
+                "pixel_y": 0.519999999999996,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 3,
+                "y": 99.32000000000001,
+                "pixel_x": 30,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 4,
+                "y": 99.4,
+                "pixel_x": 40,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 5,
+                "y": 99.48,
+                "pixel_x": 50,
+                "pixel_y": 0.519999999999996,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 6,
+                "y": 99.32000000000001,
+                "pixel_x": 60,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 7,
+                "y": 99.4,
+                "pixel_x": 70,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 8,
+                "y": 99.48,
+                "pixel_x": 80,
+                "pixel_y": 0.519999999999996,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 9,
+                "y": 99.32000000000001,
+                "pixel_x": 90,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 10,
+                "y": 99.4,
+                "pixel_x": 100,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 11,
+                "y": 99.48,
+                "pixel_x": 110,
+                "pixel_y": 0.519999999999996,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 12,
+                "y": 99.32000000000001,
+                "pixel_x": 120,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 13,
+                "y": 99.4,
+                "pixel_x": 130,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 14,
+                "y": 99.48,
+                "pixel_x": 140,
+                "pixel_y": 0.519999999999996,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 15,
+                "y": 99.32000000000001,
+                "pixel_x": 150,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 16,
+                "y": 99.4,
+                "pixel_x": 160,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 17,
+                "y": 99.48,
+                "pixel_x": 170,
+                "pixel_y": 0.519999999999996,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 18,
+                "y": 99.32000000000001,
+                "pixel_x": 180,
+                "pixel_y": 0.6799999999999926,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 19,
+                "y": 99.4,
+                "pixel_x": 190,
+                "pixel_y": 0.5999999999999943,
+                "y_mapping_status": "ASSIGNED"
+              },
+              {
+                "x": 20,
+                "y": 99.48,
+                "pixel_x": 200,
+                "pixel_y": 0.519999999999996,
+                "y_mapping_status": "ASSIGNED"
+              }
+            ]
+          },
+          "trace_provenance": {
+            "metadata": {
+              "plot_box_pixels": [
+                0,
+                0,
+                200,
+                120
+              ],
+              "y_signal_mode": "ABSOLUTE",
+              "condition_contexts": {
+                "paper": "synthetic-only"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

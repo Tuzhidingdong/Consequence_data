@@ -10,18 +10,15 @@ from .pipeline import run, write_outputs
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="consequence",
-        description="Deterministic within-panel causal evidence engine.",
-    )
+    parser = argparse.ArgumentParser(prog="consequence", description="Deterministic within-panel evidence engine.")
     sub = parser.add_subparsers(dest="command", required=True)
-
-    run_parser = sub.add_parser("run", help="ingest bundles, apply gates and contrasts")
+    run_parser = sub.add_parser("run", help="ingest bundles, apply gates and compute outcomes")
     run_parser.add_argument("--input-dir", required=True, help="directory with bundles")
     run_parser.add_argument("--profile", required=True, help="profile YAML")
     run_parser.add_argument("--out-dir", required=True, help="artifact directory")
     run_parser.add_argument("--bundle-glob", default=None, help="override bundle glob")
-
+    run_parser.add_argument("--synthesis-report-json", default=None, help="override cross-paper JSON report path")
+    run_parser.add_argument("--synthesis-report-markdown", default=None, help="override cross-paper Markdown report path")
     validate_parser = sub.add_parser("validate", help="validate a profile file")
     validate_parser.add_argument("--profile", required=True, help="profile YAML")
     return parser
@@ -34,7 +31,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"profile OK: {profile.profile_id}")
         return 0
     result = run(arguments.input_dir, profile, bundle_glob=arguments.bundle_glob)
-    paths = write_outputs(result, arguments.out_dir)
+    paths = write_outputs(
+        result,
+        arguments.out_dir,
+        synthesis_json=arguments.synthesis_report_json,
+        synthesis_markdown=arguments.synthesis_report_markdown,
+    )
     print("Consequence_data run complete")
     for key, value in result.summary().items():
         print(f"  {key}: {value}")

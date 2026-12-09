@@ -1,0 +1,44 @@
+# Consequence_data downstream Skill
+
+## Positioning
+
+Consequence_data is the downstream deterministic evidence and synthesis layer. It consumes existing digitized curve bundles. It does not digitize figures, re-run OCR, infer scientific values from pixels, or modify upstream source files.
+
+## Upstream contract
+
+The input contract is the V5.3.4 causal_ready_bundle.json structure. The reader maps the existing filters.paper_id, panels, shared_controls, contrast_variables, series, data_object, conditions.rule_bound_conditions, raw_curve.points, and trace_provenance.metadata fields. The loader retains object_pairs_hook pruning so large debug payloads and free-text carriers are dropped during JSON parsing. Bundles are opened read-only.
+
+## Profile-driven behavior
+
+Scientific terms, metric names, units, plausible ranges, physical bounds, baseline expressions, intervention rules, required slots and synthesis strata belong in Profile YAML. The Python package under src/consequence_data/ must remain domain-neutral. A profile may define the five deterministic outcome operators and their parameters; unknown operator names are errors rather than silently ignored calculations.
+
+## Admission grades
+
+The four ordered admission levels are:
+
+0. Identity integrity: reject empty IDs and empty curves; flag unresolved identities.
+1. Profile physical bounds: when Y is calibrated, check unit-specific bounds or axes.y.default_physical_bounds. For a configured default axis range, more than 5% out-of-range Y values is a hard rejection.
+2. Calibration route: route to XY, Y_ONLY, X_ONLY or GEOMETRY_ONLY. A series without a calibrated axis is rejected.
+3. Condition binding: check required slots, preserve upstream conflict evidence, and demote only profile-declared implausible broad-scope values to SUSPECT_OVERBINDING / NOT_REPORTED. There is no fixed series-fanout overbinding rule.
+
+A rejected series is excluded from quantitative outcome and within-panel analysis. Review and flag findings remain in the audit trail.
+
+## Determinism and LLM boundary
+
+The default execution path is deterministic Python/NumPy and has zero LLM dependency. Normalization resolves exact dictionary entries, then Profile regex rules. An optional adapter protocol exists for external inference, but it is disabled unless a caller explicitly supplies an adapter and enables it; inferred labels are tagged LLM_INFERRED and never replace raw labels.
+
+## CLI
+
+Validate a Profile:
+
+    consequence validate --profile profiles/azib_ce_v1.yaml
+
+Run against one or more V5.3.4 bundle directories:
+
+    consequence run --input-dir <bundle_dir> --profile profiles/azib_ce_v1.yaml --out-dir <out_dir>
+
+Optional overrides for the two cross-paper report paths:
+
+    consequence run --input-dir <bundle_dir> --profile profiles/azib_ce_v1.yaml --out-dir <out_dir> --synthesis-report-json <path> --synthesis-report-markdown <path>
+
+The run writes the ingestion audit, wide deterministic outcomes CSV and Parquet, descriptive within-panel evidence, signed within-panel contrast JSON, and Layer 1 cross-paper Markdown/JSON reports.

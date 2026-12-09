@@ -134,13 +134,20 @@ def test_binding_flags_conflicting_required() -> None:
     assert any(f.code == "CONFLICTING_CONDITION" for f in outcome.findings)
 
 
-def test_binding_reviews_overbound_condition() -> None:
+def test_binding_marks_only_profile_declared_implausible_value_suspect() -> None:
     slot = ConditionSlot(slot="load", status="REPORTED", value=9.0, unit="u", source_level="PAPER")
     series = [Series(series_id=f"s{i}", conditions={"slots": {"load": slot}}) for i in range(3)]
     bundle = Bundle(panels=[Panel(panel_id="p", series=series)])
     index = index_of(bundle)
-    outcome = run_gate(GATES[3], context(series[0], bundle.panels[0]), index)
-    assert any(f.code == "OVERBOUND_CONDITION" for f in outcome.findings)
+    profile = make_profile(overbinding={
+        "broad_scopes": ["PAPER", "FIGURE"],
+        "required_slots": ["load"],
+        "plausible_test_ranges": {"load": [0.0, 5.0]},
+        "suspect_overbinding_scopes": {"load": ["PAPER"]},
+    })
+    outcome = run_gate(GATES[3], context(series[0], bundle.panels[0], profile), index)
+    assert any(f.code == "SUSPECT_OVERBINDING" for f in outcome.findings)
+    assert not any(f.code == "OVERBOUND_CONDITION" for f in outcome.findings)
 
 
 def test_aggregate_grade_precedence() -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +29,14 @@ class BoundsPolicy(ProfileModel):
         return self.default
 
 
+class AxisYPolicy(ProfileModel):
+    default_physical_bounds: tuple[float, float] | None = None
+
+
+class AxesPolicy(ProfileModel):
+    y: AxisYPolicy = Field(default_factory=AxisYPolicy)
+
+
 class IdentityPolicy(ProfileModel):
     placeholder_tokens: list[str] = Field(default_factory=list)
 
@@ -36,6 +45,9 @@ class OverbindingPolicy(ProfileModel):
     broad_scopes: list[str] = Field(default_factory=lambda: ["PAPER", "FIGURE"])
     max_fanout: int = 4
     required_slots: list[str] = Field(default_factory=list)
+    plausible_test_ranges: dict[str, tuple[float, float]] = Field(default_factory=dict)
+    suspect_overbinding_scopes: dict[str, list[str]] = Field(default_factory=dict)
+    ignore_upstream_conflict_slots: list[str] = Field(default_factory=list)
 
 
 class ContrastPolicy(ProfileModel):
@@ -46,10 +58,37 @@ class ContrastPolicy(ProfileModel):
     max_pairs_per_panel: int = 100
 
 
+class OutcomeMetric(ProfileModel):
+    operator: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    support_sign: str = "positive"
+
+
+class NormalizationRule(ProfileModel):
+    pattern: str
+    category: str
+    canonical: str | None = None
+
+
+class NormalizationPolicy(ProfileModel):
+    dictionary: dict[str, str] = Field(default_factory=dict)
+    intervention_rules: list[NormalizationRule] = Field(default_factory=list)
+    baseline_regex: str = r"\b(bare|pristine|blank|pure|unmodified|control)\b"
+
+
+class SynthesisPolicy(ProfileModel):
+    core_confounder_slots: list[str] = Field(default_factory=list)
+    stratify_shared_control_slots: list[str] = Field(default_factory=list)
+
+
 class OutputPolicy(ProfileModel):
     audit_report: str = "ingestion_audit_report.md"
     outcomes_csv: str = "deterministic_outcomes.csv"
+    outcomes_parquet: str = "deterministic_outcomes.parquet"
     panel_evidence: str = "mvp_within_panel_causal_evidence.md"
+    within_panel_contrasts_json: str = "within_panel_contrasts.json"
+    synthesis_report_markdown: str = "cross_paper_synthesis_report.md"
+    synthesis_report_json: str = "cross_paper_synthesis_report.json"
 
 
 class Profile(ProfileModel):
@@ -59,8 +98,12 @@ class Profile(ProfileModel):
     series_min_points: int = 2
     identity: IdentityPolicy = Field(default_factory=IdentityPolicy)
     bounds: BoundsPolicy
+    axes: AxesPolicy = Field(default_factory=AxesPolicy)
     overbinding: OverbindingPolicy = Field(default_factory=OverbindingPolicy)
     contrast: ContrastPolicy = Field(default_factory=ContrastPolicy)
+    outcomes: dict[str, OutcomeMetric] = Field(default_factory=dict)
+    normalization: NormalizationPolicy = Field(default_factory=NormalizationPolicy)
+    synthesis: SynthesisPolicy = Field(default_factory=SynthesisPolicy)
     outputs: OutputPolicy = Field(default_factory=OutputPolicy)
 
 
