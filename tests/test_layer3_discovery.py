@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import replace
 
 from consequence_data.contrast import WithinPanelContrastRecord
 from consequence_data.synthesis.layer3_discovery import (
@@ -135,7 +136,11 @@ def test_layer3_writer_emits_mermaid_only_when_graph_is_available(tmp_path: Path
     payload = __import__("json").loads(js.read_text(encoding="utf-8"))
     assert "flowchart LR" in markdown
     assert "Supporting IDs (n=" in markdown
-    assert len(payload["evidence_ledgers"][0]["supporting_contrast_ids"]) > 0
+    ledger_ids = payload["evidence_ledgers"][0]["supporting_contrast_ids"]
+    support_line = next(line for line in markdown.splitlines() if line.startswith("- Supporting IDs (n="))
+    examples = support_line.split("): ", 1)[1].split(", ")
+    assert len(examples) == min(len(ledger_ids), 10)
+    assert js.is_file()
     assert js.is_file()
 
 
@@ -205,5 +210,29 @@ def test_pag_keeps_same_tier_associations_undirected() -> None:
     assert any(
         edge["mark"] == "o--o"
         and {edge["source"], edge["target"]} == {"dose", "dose_aux"}
+        for edge in graph["edges"]
+    )
+
+
+def test_pag_directs_tier_zero_to_tier_two_without_reverse_edge() -> None:
+    records = []
+    for index in range(24):
+        category = "modifier_A" if index % 2 else "modifier_B"
+        effect = (0.9 if index % 2 else -0.7) + 0.015 * index
+        records.append(replace(
+            _record(index, effect),
+            intervention_category=category,
+        ))
+
+    graph = discover_constrained_graph(records, _profile())
+
+    assert graph["status"] == "OK"
+    directed = [edge for edge in graph["edges"] if edge["mark"] == "-->"]
+    assert any(edge["tier_source"] == 0 and edge["tier_target"] == 2 for edge in directed)
+    assert all(edge["tier_source"] < edge["tier_target"] for edge in directed)
+    assert not any(
+        edge["source"].startswith("outcome:")
+        and edge["target"].startswith("intervention_category=")
+        and edge["mark"] == "-->"
         for edge in graph["edges"]
     )
