@@ -37,6 +37,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     result = run(
         arguments.input_dir, profile, bundle_glob=arguments.bundle_glob,
         resume=arguments.resume, out_dir=arguments.out_dir,
+        stream_chunk_size=arguments.stream_chunk_size,
     )
     paths = write_outputs(
         result,
