@@ -85,7 +85,7 @@ def test_six_bundle_golden_corpus_closes_admission_outcome_contrast_and_synthesi
 
     admissions = {item.series_id: item for item in result.admissions}
     assert admissions["p004_voltage_a"].grade.value == "REJECTED"
-    assert "OUT_OF_PROFILE_Y_BOUNDS_NON_TARGET_PANEL" in admissions["p004_voltage_a"].codes()
+    assert "SUSPECT_NON_TARGET_SCALE_Y" in admissions["p004_voltage_a"].codes()
     assert admissions["p006_empty_curve"].grade.value == "REJECTED"
     assert "EMPTY_CURVE" in admissions["p006_empty_curve"].codes()
     assert "NO_CALIBRATED_AXIS" in admissions["p006_empty_curve"].codes()
