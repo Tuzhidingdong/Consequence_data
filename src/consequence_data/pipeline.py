@@ -195,12 +195,13 @@ def _cache_bundle_result(
     profile_sha: str,
     stats: PruneStats,
     processed: tuple[list[Admission], list[ContrastPair], list[OutcomeEntry], list[WithinPanelContrastRecord]],
+    source_sha256: str | None = None,
 ) -> dict[str, Any]:
     admissions, contrasts, outcomes, signed = processed
     payload = {
         "schema_version": 1,
         "source": source,
-        "sha256": _sha256_file(path),
+        "sha256": source_sha256 or _sha256_file(path),
         "profile_sha256": profile_sha,
         "series_ids": series_ids,
         "bundle": {
@@ -550,7 +551,7 @@ def run(
                 local_admissions, local_contrasts, local_outcomes, local_signed = processed
                 cached_payload = _cache_bundle_result(
                     path, source, full_bundle, point_count, item["series_ids"],
-                    profile_sha, local_stats, processed,
+                    profile_sha, local_stats, processed, source_sha256=item["sha256"],
                 )
                 bundle_summary = _bundle_summary(full_bundle)
                 for _panel, series in full_bundle.iter_series():
@@ -593,7 +594,18 @@ def run(
         manifest["flush_count"] += 1
         _write_json_atomic(manifest_path, manifest)
     # Retire legacy per-paper JSON fragments after the new chunk manifest is durable.
-    if cache_dir is not None:
+    if cache_dir is not None and output_root is not None:
+        referenced_cache_paths = {
+            item.get("cache") for item in manifest["bundles"].values()
+            if isinstance(item.get("cache"), str)
+        }
+        for candidate in cache_dir.rglob("*.jsonl"):
+            relative = candidate.relative_to(output_root).as_posix()
+            if relative not in referenced_cache_paths:
+                try:
+                    candidate.unlink()
+                except OSError:
+                    pass
         for legacy_cache in cache_dir.rglob("*.json"):
             try:
                 legacy_cache.unlink()
