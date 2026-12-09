@@ -126,6 +126,7 @@ class Profile(ProfileModel):
     layer3_missing_confounder_threshold: float = 0.5
     layer3_ci_alpha: float = 0.05
     layer3_min_pair_observations: int = 6
+    max_alerts_per_stratum: int = Field(default=50, ge=1)
     llm_hypothesis_drafter_enabled: bool = False
     outputs: OutputPolicy = Field(default_factory=OutputPolicy)
 
