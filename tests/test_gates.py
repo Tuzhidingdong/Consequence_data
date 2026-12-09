@@ -161,3 +161,18 @@ def test_aggregate_grade_precedence() -> None:
     assert aggregate_grade((finding(Severity.FLAG),)) is AdmissionGrade.ADMITTED_WITH_FLAGS
     assert aggregate_grade((finding(Severity.FLAG), finding(Severity.REVIEW))) is AdmissionGrade.NEEDS_REVIEW
     assert aggregate_grade((finding(Severity.REVIEW), finding(Severity.REJECT))) is AdmissionGrade.REJECTED
+
+
+def test_bounds_rejects_calibrated_y_on_non_target_scale() -> None:
+    series = Series(
+        series_id="small_scale",
+        object_name="named series",
+        curve=Curve(points=points((0, 0.0009), (1, 0.1175))),
+    )
+    profile = make_profile(axes={"y": {"min_expected_y_max": 1.0}})
+    outcome = run_gate(GATES[1], context(series, profile=profile), index_of())
+    assert any(
+        finding.code == "SUSPECT_NON_TARGET_SCALE_Y"
+        and finding.severity is Severity.REJECT
+        for finding in outcome.findings
+    )

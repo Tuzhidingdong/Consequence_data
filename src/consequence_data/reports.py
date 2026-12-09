@@ -156,16 +156,79 @@ def write_audit_report(result: RunResult, path: Path) -> None:
 
 
 def write_panel_evidence(result: RunResult, path: Path) -> None:
+    """Render signed control/treatment records first; descriptive pairs are an appendix."""
+    from .synthesis.meta_layer1 import PRIMARY_CONTROL_BASES
+
+    metrics = sorted(result.profile.outcomes)
+    columns = [
+        "paper_id", "panel_id", "control_series", "treatment_series",
+        "control_basis", "intervention_category",
+    ]
+    columns.extend(f"ΔY: {metric}" for metric in metrics)
+    columns.extend(f"Survival: {metric}" for metric in metrics)
+    columns.extend(["shared_controls", "not_reported_confounders"])
     lines = [
-        "# MVP within-panel evidence", "",
-        "Descriptive curve comparisons are restricted to admitted two-axis series in one panel.", "",
+        "# Within-panel signed causal evidence", "",
+        "Primary table: signed records with an explicitly resolved control basis. Missing values remain blank; they are not imputed.", "",
+        "| " + " | ".join(columns) + " |",
+        "|" + "|".join(["---"] * len(columns)) + "|",
+    ]
+    primary = [
+        item for item in result.within_panel_contrasts
+        if item.control_basis in PRIMARY_CONTROL_BASES
+        and item.control_series_id is not None
+        and item.treatment_series_id is not None
+    ]
+    for item in primary:
+        row = [
+            item.paper_id or "", item.panel_id, item.control_series_id or "",
+            item.treatment_series_id or "", item.control_basis,
+            item.intervention_category or "",
+        ]
+        row.extend(
+            _fmt(item.outcome_deltas.get(metric, {}).get("delta_y"), 6)
+            for metric in metrics
+        )
+        row.extend(item.survival_relations.get(metric, "") for metric in metrics)
+        shared = "; ".join(
+            f"{slot}={value}{(' ' + unit) if unit else ''}"
+            for slot, status, value, unit, _level in item.shared_controls
+            if status == "REPORTED"
+        )
+        row.extend([shared, "; ".join(item.not_reported_confounders)])
+        lines.append("| " + " | ".join(str(value).replace("|", "\\|") for value in row) + " |")
+    if not primary:
+        lines.append("| No primary signed records |" + " |" * (len(columns) - 1))
+
+    appendix = [item for item in result.within_panel_contrasts if item not in primary]
+    lines.extend([
+        "", "## Appendix: unbased, non-primary, and descriptive pair information", "",
+        "The following records are retained for audit but are not represented as baseline-backed primary causal contrasts.",
+        "", "| Paper | Panel | Series A | Series B | Control basis | Reason |",
+        "|---|---|---|---|---|---|",
+    ])
+    for item in appendix:
+        reason = (
+            "No valid baseline for primary meta-analysis"
+            if item.control_basis not in PRIMARY_CONTROL_BASES
+            else "Missing resolved control/treatment role"
+        )
+        lines.append(
+            f"| {item.paper_id or ''} | {item.panel_id} | {item.series_a} | "
+            f"{item.series_b} | {item.control_basis} | {reason} |"
+        )
+    if not appendix:
+        lines.append("| — | — | — | — | — | None |")
+
+    lines.extend([
+        "", "### Descriptive curve-pair appendix", "",
         "| Bundle | Panel | Series A | Series B | Class | Overlap | Mean absolute delta |",
         "|---|---|---|---|---|---:|---:|",
-    ]
+    ])
     for item in result.contrasts:
         lines.append(
             f"| {item.bundle} | {item.panel_id} | {item.series_a} | {item.series_b} | "
             f"{item.classification} | {_fmt(item.overlap_ratio, 4)} | {_fmt(item.mean_abs_delta, 4)} |"
         )
-    lines.extend(["", "Classification is descriptive evidence, not a causal claim.", ""])
-    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    lines.extend(["", "Descriptive classifications are not used as a substitute for signed baseline-backed evidence.", ""])
+    path.write_text(chr(10).join(lines) + chr(10), encoding="utf-8", newline=chr(10))

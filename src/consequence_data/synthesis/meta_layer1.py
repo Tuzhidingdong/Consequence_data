@@ -12,6 +12,13 @@ from ..config import Profile
 from ..contrast import WithinPanelContrastRecord
 
 
+PRIMARY_CONTROL_BASES = frozenset({
+    "CONTROL_EXPLICIT_ABSENT",
+    "CONTROL_SUBSET_BASELINE",
+    "CONTROL_REGEX_MATCHED",
+})
+
+
 def _stratum_key(record: WithinPanelContrastRecord, profile: Profile) -> tuple[str, tuple[tuple[str, str, str], ...]]:
     wanted = set(profile.synthesis.stratify_shared_control_slots)
     shared = tuple(
@@ -113,10 +120,16 @@ def build_layer1_report(
     profile: Profile,
 ) -> dict[str, Any]:
     """Aggregate records by intervention category and declared shared controls."""
-    materialized = sorted(
+    received = sorted(
         records,
         key=lambda item: (item.paper_id or "", item.bundle, item.panel_id, item.series_a, item.series_b),
     )
+    materialized = [item for item in received if item.control_basis in PRIMARY_CONTROL_BASES]
+    excluded = [item for item in received if item.control_basis not in PRIMARY_CONTROL_BASES]
+    excluded_counts: dict[str, int] = {}
+    for item in excluded:
+        key = item.control_basis or "NO_CONTROL_BASIS"
+        excluded_counts[key] = excluded_counts.get(key, 0) + 1
     grouped: dict[tuple[str, tuple[tuple[str, str, str], ...]], list[WithinPanelContrastRecord]] = defaultdict(list)
     for record in materialized:
         grouped[_stratum_key(record, profile)].append(record)
@@ -170,6 +183,11 @@ def build_layer1_report(
         "schema_version": "1",
         "profile_id": profile.profile_id,
         "n_within_panel_records": len(materialized),
+        "n_records_received": len(received),
+        "excluded_from_primary_meta": {
+            "total_records": len(excluded),
+            "by_control_basis": dict(sorted(excluded_counts.items())),
+        },
         "strata": strata,
         "overall_confounder_coverage": overall_coverage,
     }
@@ -185,8 +203,17 @@ def write_layer1_report(report: dict[str, Any], markdown_path: str | Path, json_
     lines = [
         "# Cross-paper synthesis report", "",
         f"- Profile: {report['profile_id']}",
-        f"- Within-panel records: {report['n_within_panel_records']}", "",
+        f"- Within-panel records admitted to primary meta: {report['n_within_panel_records']}",
+        f"- Records received: {report['n_records_received']}",
+        f"- Excluded from primary meta: {report['excluded_from_primary_meta']['total_records']}",
+        "",
+        "## Excluded from primary meta",
+        "",
+        "| Control basis | Excluded records |", "|---|---:|",
     ]
+    for basis, count in report["excluded_from_primary_meta"]["by_control_basis"].items():
+        lines.append(f"| {basis} | {count} |")
+    lines.append("")
     for stratum in report["strata"]:
         shared = ", ".join(
             f"{item['slot']}={item['value']} {item['unit']}".strip()

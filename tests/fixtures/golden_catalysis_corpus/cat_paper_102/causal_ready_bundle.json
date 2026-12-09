@@ -1,0 +1,195 @@
+{
+  "schema_version": "5.3.4",
+  "filters": {
+    "paper_id": "cat_paper_102"
+  },
+  "panels": [
+    {
+      "panel_id": "kinetic_panel_1",
+      "paper_id": "cat_paper_102",
+      "figure_id": "figure_1",
+      "causal_readiness": "READY",
+      "shared_controls": {
+        "pressure": {
+          "slot": "pressure",
+          "status": "REPORTED",
+          "value": 1,
+          "unit": "bar",
+          "source_level": "PANEL"
+        }
+      },
+      "series": [
+        {
+          "series_id": "cat_paper_102_blank",
+          "data_object": {
+            "technique": "kinetic_curve",
+            "object_name": "blank catalyst",
+            "series_label": "blank catalyst"
+          },
+          "conditions": {
+            "rule_bound_conditions": {
+              "reaction_time": {
+                "slot": "reaction_time",
+                "status": "REPORTED",
+                "value": 60,
+                "unit": "min",
+                "source_level": "PANEL"
+              },
+              "support_family": {
+                "slot": "support_family",
+                "status": "REPORTED",
+                "value": "alumina",
+                "unit": "",
+                "source_level": "PANEL"
+              },
+              "pressure": {
+                "slot": "pressure",
+                "status": "REPORTED",
+                "value": 1,
+                "unit": "bar",
+                "source_level": "PANEL"
+              }
+            }
+          },
+          "raw_curve": {
+            "status": "AVAILABLE",
+            "points": [
+              {
+                "x": 0,
+                "y": 0,
+                "pixel_x": 0,
+                "pixel_y": 200,
+                "y_mapping_status": "ASSIGNED",
+                "x_unit": "min",
+                "y_unit": "%"
+              },
+              {
+                "x": 30,
+                "y": 38,
+                "pixel_x": 60,
+                "pixel_y": 124,
+                "y_mapping_status": "ASSIGNED",
+                "x_unit": "min",
+                "y_unit": "%"
+              },
+              {
+                "x": 60,
+                "y": 55,
+                "pixel_x": 120,
+                "pixel_y": 90,
+                "y_mapping_status": "ASSIGNED",
+                "x_unit": "min",
+                "y_unit": "%"
+              },
+              {
+                "x": 90,
+                "y": 60,
+                "pixel_x": 180,
+                "pixel_y": 80,
+                "y_mapping_status": "ASSIGNED",
+                "x_unit": "min",
+                "y_unit": "%"
+              }
+            ]
+          },
+          "trace_provenance": {
+            "metadata": {
+              "plot_box_pixels": [
+                10,
+                10,
+                210,
+                190
+              ],
+              "y_signal_mode": "ABSOLUTE"
+            }
+          }
+        },
+        {
+          "series_id": "cat_paper_102_treatment",
+          "data_object": {
+            "technique": "kinetic_curve",
+            "object_name": "nickel supported catalyst",
+            "series_label": "nickel supported catalyst"
+          },
+          "conditions": {
+            "rule_bound_conditions": {
+              "reaction_time": {
+                "slot": "reaction_time",
+                "status": "REPORTED",
+                "value": 60,
+                "unit": "min",
+                "source_level": "PANEL"
+              },
+              "support_family": {
+                "slot": "support_family",
+                "status": "REPORTED",
+                "value": "alumina",
+                "unit": "",
+                "source_level": "PANEL"
+              },
+              "pressure": {
+                "slot": "pressure",
+                "status": "REPORTED",
+                "value": 1,
+                "unit": "bar",
+                "source_level": "PANEL"
+              }
+            }
+          },
+          "raw_curve": {
+            "status": "AVAILABLE",
+            "points": [
+              {
+                "x": 0,
+                "y": 0,
+                "pixel_x": 0,
+                "pixel_y": 200,
+                "y_mapping_status": "ASSIGNED",
+                "x_unit": "min",
+                "y_unit": "%"
+              },
+              {
+                "x": 30,
+                "y": 52,
+                "pixel_x": 60,
+                "pixel_y": 96,
+                "y_mapping_status": "ASSIGNED",
+                "x_unit": "min",
+                "y_unit": "%"
+              },
+              {
+                "x": 60,
+                "y": 72,
+                "pixel_x": 120,
+                "pixel_y": 56,
+                "y_mapping_status": "ASSIGNED",
+                "x_unit": "min",
+                "y_unit": "%"
+              },
+              {
+                "x": 90,
+                "y": 79,
+                "pixel_x": 180,
+                "pixel_y": 42,
+                "y_mapping_status": "ASSIGNED",
+                "x_unit": "min",
+                "y_unit": "%"
+              }
+            ]
+          },
+          "trace_provenance": {
+            "metadata": {
+              "plot_box_pixels": [
+                10,
+                10,
+                210,
+                190
+              ],
+              "y_signal_mode": "ABSOLUTE"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

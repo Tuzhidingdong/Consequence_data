@@ -25,6 +25,17 @@ class ProfilePhysicalBoundsGate:
         if not y_values or not calibrated_y:
             return GateOutcome(())
 
+        minimum_expected = profile.axes.y.min_expected_y_max
+        if minimum_expected is not None and max(y_values) < minimum_expected:
+            return GateOutcome((Finding(
+                self.name,
+                self.level,
+                Severity.REJECT,
+                "SUSPECT_NON_TARGET_SCALE_Y",
+                f"calibrated max(y)={max(y_values):g} is below the profile minimum "
+                f"expected Y maximum {minimum_expected:g}",
+            ),))
+
         axis_bounds = profile.axes.y.default_physical_bounds
         uses_profile_axis_default = not series.y_unit and axis_bounds is not None
         if uses_profile_axis_default:

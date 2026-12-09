@@ -196,6 +196,7 @@ def write_outputs(
         write_panel_evidence, write_within_panel_contrasts,
     )
     from .synthesis.meta_layer1 import build_layer1_report, write_layer1_report
+    from .synthesis.layer2_causal import build_layer2_report, write_layer2_report
 
     target = Path(out_dir)
     target.mkdir(parents=True, exist_ok=True)
@@ -208,6 +209,8 @@ def write_outputs(
         "within_panel_contrasts": target / outputs.within_panel_contrasts_json,
         "synthesis_markdown": Path(synthesis_markdown) if synthesis_markdown else target / outputs.synthesis_report_markdown,
         "synthesis_json": Path(synthesis_json) if synthesis_json else target / outputs.synthesis_report_json,
+        "layer2_markdown": target / outputs.layer2_report_markdown,
+        "layer2_json": target / outputs.layer2_report_json,
     }
     write_audit_report(result, paths["audit_report"])
     write_outcomes_csv(result, paths["outcomes_csv"])
@@ -216,4 +219,6 @@ def write_outputs(
     write_within_panel_contrasts(result, paths["within_panel_contrasts"])
     report = build_layer1_report(result.within_panel_contrasts, result.profile)
     write_layer1_report(report, paths["synthesis_markdown"], paths["synthesis_json"])
+    layer2 = build_layer2_report(result.within_panel_contrasts, result.profile)
+    write_layer2_report(layer2, paths["layer2_markdown"], paths["layer2_json"])
     return paths

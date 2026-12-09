@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,6 +31,7 @@ class BoundsPolicy(ProfileModel):
 
 class AxisYPolicy(ProfileModel):
     default_physical_bounds: tuple[float, float] | None = None
+    min_expected_y_max: float | None = None
 
 
 class AxesPolicy(ProfileModel):
@@ -76,6 +77,11 @@ class NormalizationPolicy(ProfileModel):
     baseline_regex: str = r"\b(bare|pristine|blank|pure|unmodified|control)\b"
 
 
+class EffectModifier(ProfileModel):
+    slot: str
+    kind: Literal["continuous", "categorical"] = "continuous"
+
+
 class SynthesisPolicy(ProfileModel):
     core_confounder_slots: list[str] = Field(default_factory=list)
     stratify_shared_control_slots: list[str] = Field(default_factory=list)
@@ -89,6 +95,8 @@ class OutputPolicy(ProfileModel):
     within_panel_contrasts_json: str = "within_panel_contrasts.json"
     synthesis_report_markdown: str = "cross_paper_synthesis_report.md"
     synthesis_report_json: str = "cross_paper_synthesis_report.json"
+    layer2_report_markdown: str = "layer2_causal_analysis.md"
+    layer2_report_json: str = "layer2_causal_analysis.json"
 
 
 class Profile(ProfileModel):
@@ -104,6 +112,7 @@ class Profile(ProfileModel):
     outcomes: dict[str, OutcomeMetric] = Field(default_factory=dict)
     normalization: NormalizationPolicy = Field(default_factory=NormalizationPolicy)
     synthesis: SynthesisPolicy = Field(default_factory=SynthesisPolicy)
+    effect_modifiers: list[EffectModifier] = Field(default_factory=list)
     outputs: OutputPolicy = Field(default_factory=OutputPolicy)
 
 

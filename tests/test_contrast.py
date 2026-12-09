@@ -106,3 +106,51 @@ def test_allowed_ids_filter_pairs() -> None:
     items = [series("a", [(0, 0), (1, 1), (2, 2)]), series("b", [(0, 1), (1, 2), (2, 3)])]
     pairs = compare_panel("bundle", panel(*items), PROFILE, allowed_ids={"a"})
     assert pairs == []
+
+
+def test_explicit_absence_is_a_documented_control_difference() -> None:
+    absent = Series(
+        series_id="control",
+        object_name="blank sample",
+        conditions={"slots": {"modifier": {"slot": "modifier", "status": "EXPLICIT_ABSENT"}}},
+        curve=Curve(points=[
+            CurvePoint(x=0, y=1),
+            CurvePoint(x=1, y=2),
+            CurvePoint(x=2, y=3),
+        ]),
+    )
+    present = Series(
+        series_id="treatment",
+        object_name="modified sample",
+        conditions={"slots": {"modifier": {"slot": "modifier", "status": "REPORTED", "value": 1, "unit": "u"}}},
+        curve=Curve(points=[
+            CurvePoint(x=0, y=5),
+            CurvePoint(x=1, y=6),
+            CurvePoint(x=2, y=7),
+        ]),
+    )
+    pair = compare_series("bundle", panel(absent, present), absent, present, PROFILE)
+    assert pair.classification == CLASS_REAL
+
+
+def test_valid_label_baseline_prevents_unsupported_description() -> None:
+    control = Series(
+        series_id="a",
+        object_name="blank sample",
+        curve=Curve(points=[
+            CurvePoint(x=0, y=1),
+            CurvePoint(x=1, y=2),
+            CurvePoint(x=2, y=3),
+        ]),
+    )
+    treatment = Series(
+        series_id="b",
+        object_name="modified sample",
+        curve=Curve(points=[
+            CurvePoint(x=0, y=5),
+            CurvePoint(x=1, y=6),
+            CurvePoint(x=2, y=7),
+        ]),
+    )
+    pair = compare_series("bundle", panel(control, treatment), control, treatment, PROFILE)
+    assert pair.classification == CLASS_REAL

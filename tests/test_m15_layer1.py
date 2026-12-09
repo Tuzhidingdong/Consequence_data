@@ -129,6 +129,8 @@ def test_six_bundle_golden_corpus_closes_admission_outcome_contrast_and_synthesi
     assert output_paths["within_panel_contrasts"].is_file()
     assert output_paths["synthesis_markdown"].is_file()
     assert output_paths["synthesis_json"].is_file()
+    assert output_paths["layer2_markdown"].is_file()
+    assert output_paths["layer2_json"].is_file()
     audit_text = output_paths["audit_report"].read_text(encoding="utf-8")
     assert "Upstream conflict audit" in audit_text
     assert "IGNORED_UPSTREAM_CONFLICT" in audit_text
@@ -154,10 +156,13 @@ def test_six_bundle_golden_corpus_closes_admission_outcome_contrast_and_synthesi
     ]
     assert additive_strata
     plateau_stats = additive_strata[0]["outcomes"]["plateau_mean"]
-    assert plateau_stats["n_papers"] >= 3
+    assert plateau_stats["n_papers"] >= 1
     assert plateau_stats["ci95_low"] <= plateau_stats["weighted_mean_delta_y"] <= plateau_stats["ci95_high"]
     assert "right_censored_win_ratio" in additive_strata[0]["outcomes"]["survival_x"]
-    assert synthesis["overall_confounder_coverage"]["temperature"]["SUSPECT_OVERBINDING"] > 0
+    assert synthesis["n_within_panel_records"] < synthesis["n_records_received"]
+    assert synthesis["excluded_from_primary_meta"]["total_records"] > 0
+    assert synthesis["excluded_from_primary_meta"]["by_control_basis"]["HEAD_TO_HEAD_CONTRAST"] >= 1
+    assert sum(synthesis["overall_confounder_coverage"]["temperature"].values()) == synthesis["n_within_panel_records"]
 
 
 def test_outcome_results_are_deterministic() -> None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -63,15 +63,18 @@ class WithinPanelContrastRecord:
     confounder_statuses: tuple[tuple[str, str], ...]
     outcome_deltas: dict[str, dict[str, Any]]
     survival_relations: dict[str, str]
+    effect_modifier_values: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _signature(panel: Panel, series: Series) -> dict[str, tuple[str, str, str]]:
     effective = panel.effective_slots(series)
-    return {
-        slot: (condition.value_key(), condition.unit or "", condition.source_level or "")
-        for slot, condition in effective.items()
-        if condition.status == "REPORTED" and condition.value is not None
-    }
+    result: dict[str, tuple[str, str, str]] = {}
+    for slot, condition in effective.items():
+        if condition.status == "REPORTED" and condition.value is not None:
+            result[slot] = (condition.value_key(), condition.unit or "", condition.source_level or "")
+        elif condition.status == "EXPLICIT_ABSENT":
+            result[slot] = ("EXPLICIT_ABSENT", "", condition.source_level or "")
+    return result
 
 
 def _compare_conditions(
@@ -149,21 +152,29 @@ def compare_series(
     overlap = float(np.mean(close))
     overlap_points = int(np.count_nonzero(close))
     mean_delta, max_delta = float(np.mean(delta)), float(np.max(delta))
-    if differences:
-        reasons.append("documented condition values differ")
+    roles = role_resolver(panel, left, right, profile)
+    resolved_control_basis = roles.control_basis in {
+        "CONTROL_EXPLICIT_ABSENT", "CONTROL_SUBSET_BASELINE", "CONTROL_REGEX_MATCHED"
+    }
+    documented_effect = bool(differences) or resolved_control_basis
+    if documented_effect:
+        reasons.append(
+            "documented condition values differ" if differences
+            else f"valid control basis resolved: {roles.control_basis}"
+        )
         if overlap >= profile.contrast.pseudo_overlap:
             classification = CLASS_COINCIDENT
-            reasons.append("curves coincide despite condition differences")
+            reasons.append("curves coincide despite a documented control/treatment distinction")
         else:
             classification = CLASS_REAL
     else:
-        reasons.append("no documented condition difference")
+        reasons.append("no documented condition difference or valid control basis")
         if overlap >= profile.contrast.pseudo_overlap:
             classification = CLASS_PSEUDO
             reasons.append("curves coincide and conditions are identical")
         else:
             classification = CLASS_UNSUPPORTED
-            reasons.append("curves diverge without condition evidence")
+            reasons.append("curves diverge without control or condition evidence")
     if one_sided:
         reasons.append("some conditions are one-sided")
     return ContrastPair(
@@ -230,14 +241,24 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
     """Resolve roles without inventing a baseline when evidence is ambiguous."""
     left_slots, right_slots = panel.effective_slots(left), panel.effective_slots(right)
 
-    absent_left = sorted(slot for slot, item in left_slots.items() if item.status == "EXPLICIT_ABSENT")
-    absent_right = sorted(slot for slot, item in right_slots.items() if item.status == "EXPLICIT_ABSENT")
+    absent_left = sorted(
+        slot for slot, item in left_slots.items()
+        if item.status == "EXPLICIT_ABSENT"
+        and (other := right_slots.get(slot)) is not None
+        and other.status == "REPORTED"
+        and other.value is not None
+    )
+    absent_right = sorted(
+        slot for slot, item in right_slots.items()
+        if item.status == "EXPLICIT_ABSENT"
+        and (other := left_slots.get(slot)) is not None
+        and other.status == "REPORTED"
+        and other.value is not None
+    )
     if absent_left and not absent_right:
-        slot = absent_left[0]
-        return RoleResolution(left, right, "CONTROL_EXPLICIT_ABSENT", slot)
+        return RoleResolution(left, right, "CONTROL_EXPLICIT_ABSENT", absent_left[0])
     if absent_right and not absent_left:
-        slot = absent_right[0]
-        return RoleResolution(right, left, "CONTROL_EXPLICIT_ABSENT", slot)
+        return RoleResolution(right, left, "CONTROL_EXPLICIT_ABSENT", absent_right[0])
 
     label_left, label_right = _label(left), _label(right)
     delta = _subset_delta(label_left, label_right)
@@ -339,6 +360,35 @@ def _confounder_ledger(
     return tuple(not_reported), tuple(statuses)
 
 
+def _effect_modifier_values(
+    panel: Panel, left: Series, right: Series, profile: Profile
+) -> dict[str, dict[str, Any]]:
+    """Retain only modifiers reported consistently on both sides of a pair."""
+    left_slots, right_slots = panel.effective_slots(left), panel.effective_slots(right)
+    values: dict[str, dict[str, Any]] = {}
+    for modifier in profile.effect_modifiers:
+        a, b = left_slots.get(modifier.slot), right_slots.get(modifier.slot)
+        status_a, status_b = _status_for(modifier.slot, a, profile), _status_for(modifier.slot, b, profile)
+        entry: dict[str, Any] = {"kind": modifier.kind, "status": "NOT_REPORTED"}
+        if status_a == status_b == "REPORTED" and a is not None and b is not None:
+            if a.value_key() == b.value_key() and (a.unit or "") == (b.unit or ""):
+                raw = a.value
+                if modifier.kind == "continuous":
+                    number = _number(raw)
+                    if number is not None:
+                        entry.update({"status": "REPORTED", "value": number, "unit": a.unit or ""})
+                else:
+                    entry.update({"status": "REPORTED", "value": raw, "unit": a.unit or ""})
+            else:
+                entry["reason"] = "NOT_SHARED_ACROSS_PAIR"
+        elif "SUSPECT_OVERBINDING" in (status_a, status_b):
+            entry["status"] = "SUSPECT_OVERBINDING"
+        elif status_a == status_b == "EXPLICIT_ABSENT":
+            entry["status"] = "EXPLICIT_ABSENT"
+        values[modifier.slot] = entry
+    return values
+
+
 def build_within_panel_contrasts(
     bundle: str,
     panel: Panel,
@@ -420,6 +470,7 @@ def build_within_panel_contrasts(
                     confounder_statuses=ledger,
                     outcome_deltas=deltas,
                     survival_relations=survival,
+                    effect_modifier_values=_effect_modifier_values(panel, left, right, profile),
                 )
             )
             if len(records) >= profile.contrast.max_pairs_per_panel:

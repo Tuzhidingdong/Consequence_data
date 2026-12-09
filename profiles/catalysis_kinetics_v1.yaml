@@ -1,0 +1,70 @@
+profile_id: catalysis_kinetics_v1
+description: >-
+  External demonstration profile for time-dependent conversion and selectivity.
+  Domain vocabulary, ranges, labels, baseline rules and modifiers live only here.
+
+bundle_glob: causal_ready_bundle.json
+series_min_points: 3
+
+identity:
+  placeholder_tokens: [unassigned, unknown, placeholder]
+
+bounds:
+  default: {min: 0.0, max: 100.0, severity: FLAG}
+  by_unit:
+    "%": {min: 0.0, max: 100.0, severity: FLAG}
+
+axes:
+  y:
+    default_physical_bounds: [0.0, 100.0]
+    min_expected_y_max: 1.0
+
+overbinding:
+  broad_scopes: [PAPER, FIGURE]
+  max_fanout: 8
+  required_slots: []
+  plausible_test_ranges: {}
+  suspect_overbinding_scopes: {}
+  ignore_upstream_conflict_slots: []
+
+contrast:
+  min_points: 3
+  grid_size: 32
+  tolerance: 0.02
+  pseudo_overlap: 0.98
+  max_pairs_per_panel: 50
+
+normalization:
+  dictionary: {}
+  baseline_regex: '\b(blank|bare|pristine|unmodified|control)\b'
+  intervention_rules:
+    - {pattern: '\b(nickel|cobalt|promoted)\b', category: catalyst_formulation, canonical: promoted_formulation}
+
+outcomes:
+  conversion_at_60_min:
+    operator: value_at_x_nearest
+    parameters: {target_x: 60.0, max_x_tolerance: 0.5}
+    support_sign: positive
+  selectivity_plateau:
+    operator: trimmed_plateau_mean
+    parameters: {burn_in_x: 30.0, trim_fraction: 0.0, min_post_burnin_points: 2}
+    support_sign: positive
+
+synthesis:
+  core_confounder_slots: [feed_rate, pressure]
+  stratify_shared_control_slots: [reaction_time, support_family]
+
+effect_modifiers:
+  - {slot: reaction_time, kind: continuous}
+  - {slot: support_family, kind: categorical}
+
+outputs:
+  audit_report: ingestion_audit_report.md
+  outcomes_csv: deterministic_outcomes.csv
+  outcomes_parquet: deterministic_outcomes.parquet
+  panel_evidence: mvp_within_panel_causal_evidence.md
+  within_panel_contrasts_json: within_panel_contrasts.json
+  synthesis_report_markdown: cross_paper_synthesis_report.md
+  synthesis_report_json: cross_paper_synthesis_report.json
+  layer2_report_markdown: layer2_causal_analysis.md
+  layer2_report_json: layer2_causal_analysis.json
