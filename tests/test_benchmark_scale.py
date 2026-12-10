@@ -41,4 +41,5 @@ def test_benchmark_scale_end_to_end_smoke(tmp_path: Path) -> None:
     assert validation["layer2_current_density_slope_detected"] is True
     assert validation["layer2_temperature_slope_detected"] is True
     assert validation["resume_reused_all"] is True
+    assert validation["resume_outputs_unchanged"] is True
     assert validation["resumed_summary_matches"] is True

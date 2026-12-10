@@ -220,6 +220,11 @@ def main() -> int:
     first = run(corpus, profile, out_dir=output, stream_chunk_size=args.stream_chunk_size)
     first_paths = write_outputs(first, output, stream_chunk_size=args.stream_chunk_size)
     first_elapsed = time.perf_counter() - started
+    first_output_mtimes = {
+        role: path.stat().st_mtime_ns for role, path in first_paths.items()
+    }
+    manifest_path = output / "run_manifest.json"
+    first_manifest_mtime = manifest_path.stat().st_mtime_ns
 
     resume_started = time.perf_counter()
     resume_run_started = time.perf_counter()
@@ -232,6 +237,10 @@ def main() -> int:
     second_paths = write_outputs(second, output, stream_chunk_size=args.stream_chunk_size)
     resume_write_elapsed = time.perf_counter() - resume_write_started
     resume_elapsed = time.perf_counter() - resume_started
+    output_mtimes_unchanged = {
+        role: path.stat().st_mtime_ns for role, path in second_paths.items()
+    } == first_output_mtimes
+    manifest_mtime_unchanged = manifest_path.stat().st_mtime_ns == first_manifest_mtime
     rss_peak_mb = rss_sampler.stop()
     traced_peak_mb = None
     if args.tracemalloc:
@@ -272,9 +281,8 @@ def main() -> int:
         "layer3_ledgers": len(layer3.get("evidence_ledgers", [])),
         "parquet_exists": first_paths["outcomes_parquet"].is_file(),
         "resume_manifest_exists": (output / "run_manifest.json").is_file(),
-        "resume_reused_all": all(
-            item.get("processed_from_cache") is True for item in manifest["bundles"].values()
-        ),
+        "resume_reused_all": second.reused_outputs,
+        "resume_outputs_unchanged": output_mtimes_unchanged and manifest_mtime_unchanged,
         "manifest_flush_count": manifest.get("flush_count"),
         "manifest_expected_flush_count": (args.papers + args.stream_chunk_size - 1) // args.stream_chunk_size + 1,
         "manifest_flush_count_matches": manifest.get("flush_count") == (args.papers + args.stream_chunk_size - 1) // args.stream_chunk_size + 1,
@@ -282,9 +290,11 @@ def main() -> int:
         "resume_cache_files_match_chunks": len(list((output / "bundle_cache").glob("*.jsonl"))) == (args.papers + args.stream_chunk_size - 1) // args.stream_chunk_size,
         "resume_elapsed_under_15s": args.papers != 2000 or resume_elapsed < 15.0,
         "resumed_summary_matches": {
-            key: value for key, value in first.summary().items() if key != "duration_s"
+            key: value for key, value in first.summary().items()
+            if key not in {"duration_s", "reused_outputs"}
         } == {
-            key: value for key, value in second.summary().items() if key != "duration_s"
+            key: value for key, value in second.summary().items()
+            if key not in {"duration_s", "reused_outputs"}
         },
     }
     result = {
@@ -309,7 +319,7 @@ def main() -> int:
         "layer2_current_density_slope_detected", "layer2_temperature_slope_detected",
         "layer3_has_bidirected_edge", "layer3_has_undirected_edge",
         "parquet_exists", "resume_manifest_exists", "resume_reused_all",
-        "manifest_flush_count_matches", "resume_cache_files_match_chunks",
+        "resume_outputs_unchanged", "manifest_flush_count_matches", "resume_cache_files_match_chunks",
         "resume_elapsed_under_15s", "resumed_summary_matches",
     ]
     # Small smoke corpora validate the basic graph/report path; all three PAG
