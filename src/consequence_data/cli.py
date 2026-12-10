@@ -38,6 +38,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         arguments.input_dir, profile, bundle_glob=arguments.bundle_glob,
         resume=arguments.resume, out_dir=arguments.out_dir,
         stream_chunk_size=arguments.stream_chunk_size,
+        synthesis_json=arguments.synthesis_report_json,
+        synthesis_markdown=arguments.synthesis_report_markdown,
     )
     paths = write_outputs(
         result,
@@ -49,6 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("Consequence_data run complete")
     for key, value in result.summary().items():
         print(f"  {key}: {value}")
+    action = "reused" if result.reused_outputs else "wrote"
     for role, target in paths.items():
-        print(f"  wrote {role}: {target}")
+        print(f"  {action} {role}: {target}")
     return 0

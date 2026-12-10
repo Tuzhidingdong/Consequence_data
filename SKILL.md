@@ -1,5 +1,7 @@
 # Consequence_data downstream Skill
 
+> **v1.0.0 — 生产就绪。** 具备 2,000 篇规模实测基线；默认执行路径零 LLM 依赖；src/consequence_data/ 保持 100% 领域无关，科学术语与规则仅由 Profile YAML 承载。
+
 ## Positioning
 
 Consequence_data is the downstream deterministic evidence and synthesis layer. It consumes existing digitized curve bundles. It does not digitize figures, re-run OCR, infer scientific values from pixels, or modify upstream source files.

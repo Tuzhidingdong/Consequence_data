@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .config import Profile
 from .contrast import ContrastPair, WithinPanelContrastRecord, build_within_panel_contrasts, compare_panel
 from .gates import GATES
@@ -62,8 +64,16 @@ class RunResult:
     grade_counts: dict[str, int] = field(default_factory=dict)
     route_counts: dict[str, int] = field(default_factory=dict)
     contrast_counts: dict[str, int] = field(default_factory=dict)
+    reused_outputs: bool = False
+    cached_summary: dict[str, Any] | None = None
+    reused_output_artifacts: dict[str, dict[str, Any]] | None = None
 
     def summary(self) -> dict[str, Any]:
+        if self.cached_summary is not None:
+            summary = dict(self.cached_summary)
+            summary["duration_s"] = round(self.duration_s, 3)
+            summary["reused_outputs"] = self.reused_outputs
+            return summary
         return {
             "profile": self.profile.profile_id,
             "bundles": len(self.bundles),
@@ -77,6 +87,7 @@ class RunResult:
             "grades": dict(self.grade_counts),
             "routes": dict(self.route_counts),
             "contrasts": dict(self.contrast_counts),
+            "reused_outputs": self.reused_outputs,
         }
 
 
@@ -405,6 +416,72 @@ def _load_chunk_cache_files(
     return payloads
 
 
+
+_OUTPUT_ROLES = (
+    "audit_report",
+    "outcomes_csv",
+    "outcomes_parquet",
+    "panel_evidence",
+    "within_panel_contrasts",
+    "synthesis_markdown",
+    "synthesis_json",
+    "layer2_markdown",
+    "layer2_json",
+    "layer3_markdown",
+    "layer3_json",
+)
+
+
+def _output_paths_for_profile(
+    profile: Profile,
+    target: Path,
+    *,
+    synthesis_json: str | Path | None = None,
+    synthesis_markdown: str | Path | None = None,
+) -> dict[str, Path]:
+    outputs = profile.outputs
+    return {
+        "audit_report": target / outputs.audit_report,
+        "outcomes_csv": target / outputs.outcomes_csv,
+        "outcomes_parquet": target / outputs.outcomes_parquet,
+        "panel_evidence": target / outputs.panel_evidence,
+        "within_panel_contrasts": target / outputs.within_panel_contrasts_json,
+        "synthesis_markdown": Path(synthesis_markdown) if synthesis_markdown else target / outputs.synthesis_report_markdown,
+        "synthesis_json": Path(synthesis_json) if synthesis_json else target / outputs.synthesis_report_json,
+        "layer2_markdown": target / outputs.layer2_report_markdown,
+        "layer2_json": target / outputs.layer2_report_json,
+        "layer3_markdown": target / outputs.layer3_report_markdown,
+        "layer3_json": target / outputs.layer3_report_json,
+    }
+
+
+def _relative_artifact_path(path: Path, target: Path) -> str:
+    return os.path.relpath(path.resolve(), target.resolve()).replace(os.sep, "/")
+
+
+def _output_artifacts_are_valid(
+    artifacts: Any,
+    expected_paths: dict[str, Path],
+    target: Path,
+) -> bool:
+    if not isinstance(artifacts, dict) or set(artifacts) != set(_OUTPUT_ROLES):
+        return False
+    for role, path in expected_paths.items():
+        entry = artifacts.get(role)
+        if not isinstance(entry, dict):
+            return False
+        if entry.get("path") != _relative_artifact_path(path, target):
+            return False
+        try:
+            stat = path.stat()
+            if not path.is_file() or stat.st_size != entry.get("size_bytes"):
+                return False
+            if _sha256_file(path) != entry.get("sha256"):
+                return False
+        except OSError:
+            return False
+    return True
+
 def run(
     input_dir: str | Path,
     profile: Profile,
@@ -413,6 +490,8 @@ def run(
     resume: bool = False,
     out_dir: str | Path | None = None,
     stream_chunk_size: int = 50,
+    synthesis_json: str | Path | None = None,
+    synthesis_markdown: str | Path | None = None,
 ) -> RunResult:
     """Process bundles incrementally with hash-verified chunk caches and manifests.
 
@@ -446,6 +525,63 @@ def run(
     previous_profile_sha = previous.get("profile_sha256")
     previous_duplicates = set(previous.get("duplicate_series_ids", []))
     previous_entries = previous.get("bundles", {}) if isinstance(previous.get("bundles"), dict) else {}
+    current_fingerprints = {
+        path.relative_to(root).as_posix(): _sha256_file(path)
+        for path in paths
+    }
+
+    # A full no-op is safe only when the corpus, Profile, code schema and every
+    # previously written report artifact still match their recorded hashes.
+    if (
+        resume
+        and output_root is not None
+        and previous_profile_sha == profile_sha
+        and previous.get("code_schema_version") == __version__
+        and previous.get("status") == "COMPLETED"
+        and set(previous_entries) == set(current_fingerprints)
+        and all(
+            isinstance(previous_entries.get(source), dict)
+            and previous_entries[source].get("sha256") == digest
+            for source, digest in current_fingerprints.items()
+        )
+        and isinstance(previous.get("run_summary"), dict)
+    ):
+        expected_paths = _output_paths_for_profile(
+            profile,
+            output_root,
+            synthesis_json=synthesis_json,
+            synthesis_markdown=synthesis_markdown,
+        )
+        artifacts = previous.get("output_artifacts")
+        if _output_artifacts_are_valid(artifacts, expected_paths, output_root):
+            cached_summary = dict(previous["run_summary"])
+            source_bytes = {
+                source: (root / Path(source)).stat().st_size
+                for source in current_fingerprints
+            }
+            return RunResult(
+                profile=profile,
+                bundles=(),
+                admissions=(),
+                contrasts=(),
+                outcomes=(),
+                within_panel_contrasts=(),
+                corpus=LoadedCorpus(
+                    bundles=[],
+                    sources=sorted(current_fingerprints),
+                    source_bytes=source_bytes,
+                    prune_stats=PruneStats(),
+                ),
+                duration_s=time.perf_counter() - started,
+                points_processed=int(cached_summary.get("points", 0)),
+                grade_counts=dict(cached_summary.get("grades", {})),
+                route_counts=dict(cached_summary.get("routes", {})),
+                contrast_counts=dict(cached_summary.get("contrasts", {})),
+                reused_outputs=True,
+                cached_summary=cached_summary,
+                reused_output_artifacts=artifacts,
+            )
+
     cached_payloads = _load_chunk_cache_files(output_root, previous) if resume else {}
 
     # Reuse identity metadata from a SHA-verified manifest entry. This avoids
@@ -456,7 +592,7 @@ def run(
     id_counts: Counter[str] = Counter()
     for path in paths:
         source = path.relative_to(root).as_posix()
-        source_sha = _sha256_file(path)
+        source_sha = current_fingerprints[source]
         old_entry = previous_entries.get(source, {}) if isinstance(previous_entries, dict) else {}
         metadata_reusable = bool(
             resume
@@ -507,6 +643,7 @@ def run(
         "schema_version": 2,
         "cache_format": "jsonl-chunk-v1",
         "profile_sha256": profile_sha,
+        "code_schema_version": __version__,
         "duplicate_series_ids": sorted(duplicate_ids),
         "stream_chunk_size": stream_chunk_size,
         "flush_count": 0,
@@ -627,7 +764,7 @@ def run(
         source_bytes=source_bytes,
         prune_stats=all_prune_stats,
     )
-    return RunResult(
+    result = RunResult(
         profile=profile,
         bundles=tuple(processed_bundles),
         admissions=tuple(admissions),
@@ -642,6 +779,15 @@ def run(
         route_counts=dict(sorted(route_counts.items())),
         contrast_counts=dict(sorted(contrast_counts.items())),
     )
+    if manifest_path is not None and manifest_path.is_file():
+        try:
+            final_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            final_manifest = {}
+        final_manifest["code_schema_version"] = __version__
+        final_manifest["run_summary"] = result.summary()
+        _write_json_atomic(manifest_path, final_manifest)
+    return result
 
 
 def write_outputs(
@@ -662,20 +808,20 @@ def write_outputs(
 
     target = Path(out_dir)
     target.mkdir(parents=True, exist_ok=True)
-    outputs = result.profile.outputs
-    paths = {
-        "audit_report": target / outputs.audit_report,
-        "outcomes_csv": target / outputs.outcomes_csv,
-        "outcomes_parquet": target / outputs.outcomes_parquet,
-        "panel_evidence": target / outputs.panel_evidence,
-        "within_panel_contrasts": target / outputs.within_panel_contrasts_json,
-        "synthesis_markdown": Path(synthesis_markdown) if synthesis_markdown else target / outputs.synthesis_report_markdown,
-        "synthesis_json": Path(synthesis_json) if synthesis_json else target / outputs.synthesis_report_json,
-        "layer2_markdown": target / outputs.layer2_report_markdown,
-        "layer2_json": target / outputs.layer2_report_json,
-        "layer3_markdown": target / outputs.layer3_report_markdown,
-        "layer3_json": target / outputs.layer3_report_json,
-    }
+    paths = _output_paths_for_profile(
+        result.profile,
+        target,
+        synthesis_json=synthesis_json,
+        synthesis_markdown=synthesis_markdown,
+    )
+    if result.reused_outputs:
+        artifacts = result.reused_output_artifacts or {}
+        if not _output_artifacts_are_valid(artifacts, paths, target):
+            raise RuntimeError("Previously reused output artifacts no longer match the manifest")
+        return {
+            role: target / Path(artifacts[role]["path"])
+            for role in _OUTPUT_ROLES
+        }
     write_audit_report(result, paths["audit_report"])
     write_outcomes_csv(result, paths["outcomes_csv"])
     write_outcomes_parquet(result, paths["outcomes_csv"], paths["outcomes_parquet"], chunk_size=stream_chunk_size)
@@ -688,4 +834,22 @@ def write_outputs(
     from .synthesis.layer3_discovery import build_layer3_report, write_layer3_report
     layer3 = build_layer3_report(result.within_panel_contrasts, result.profile)
     write_layer3_report(layer3, paths["layer3_markdown"], paths["layer3_json"])
+
+    manifest_path = target / "run_manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            manifest = {}
+        manifest["code_schema_version"] = __version__
+        manifest["output_artifacts"] = {
+            role: {
+                "path": _relative_artifact_path(path, target),
+                "size_bytes": path.stat().st_size,
+                "sha256": _sha256_file(path),
+            }
+            for role, path in paths.items()
+        }
+        manifest["run_summary"] = result.summary()
+        _write_json_atomic(manifest_path, manifest)
     return paths
