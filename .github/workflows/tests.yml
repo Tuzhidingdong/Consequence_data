@@ -18,6 +18,18 @@ jobs:
       - name: Install package and test dependencies
         run: python -m pip install -e ".[dev]"
       - name: Run complete test suite
-        run: pytest -q
+        run: |
+          set +e
+          pytest -q > pytest-output.txt 2>&1
+          test_status=$?
+          cat pytest-output.txt
+          exit "$test_status"
+      - name: Upload pytest transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-transcript
+          path: pytest-output.txt
+          if-no-files-found: warn
       - name: Run 2,000-bundle production scale benchmark
         run: python scripts/benchmark_scale.py --papers 2000 --stream-chunk-size 50 --no-tracemalloc
