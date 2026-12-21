@@ -31,9 +31,9 @@ overbinding:
   max_fanout: 4
   required_slots: [current_density]
   plausible_test_ranges:
-    temperature: [0.0, 50.0]
+    ambient_temperature_reported: [-40.0, 150.0]
   suspect_overbinding_scopes:
-    temperature: [PAPER]
+    ambient_temperature_reported: [PAPER]
   ignore_upstream_conflict_slots: [cycle_count]
 
 slot_aliases:

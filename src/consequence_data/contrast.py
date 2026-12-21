@@ -331,8 +331,16 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
 def _is_suspect(slot: str, item: ConditionSlot | None, profile: Profile) -> bool:
     if item is None or item.status != "REPORTED" or item.value is None:
         return False
-    bounds = profile.overbinding.plausible_test_ranges.get(slot)
-    scopes = profile.overbinding.suspect_overbinding_scopes.get(slot, [])
+    bounds_by_slot = {
+        profile.canonical_slot(name): bounds
+        for name, bounds in profile.overbinding.plausible_test_ranges.items()
+    }
+    scopes_by_slot = {
+        profile.canonical_slot(name): scopes
+        for name, scopes in profile.overbinding.suspect_overbinding_scopes.items()
+    }
+    bounds = bounds_by_slot.get(slot)
+    scopes = scopes_by_slot.get(slot, [])
     value = _number(item.value)
     return bool(bounds and item.source_level in scopes and value is not None and not (bounds[0] <= value <= bounds[1]))
 
