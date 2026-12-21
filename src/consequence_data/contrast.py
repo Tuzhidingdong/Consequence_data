@@ -423,8 +423,8 @@ def _effect_modifier_values(
         elif status_a == status_b == "EXPLICIT_ABSENT":
             entry["status"] = "EXPLICIT_ABSENT"
         values[slot] = entry
-        # Preserve categorical legacy values when an alias maps to a continuous
-        # canonical slot (for example, an old categorical electrolyte label).
+        # Preserve categorical values from older aliases when the canonical
+        # slot is configured as continuous but the legacy value is non-numeric.
         if modifier.kind == "continuous" and entry["status"] != "REPORTED":
             for alias in profile.aliases_for_slot(slot):
                 legacy_a = panel.effective_slots(left).get(alias)

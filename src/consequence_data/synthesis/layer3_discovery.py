@@ -465,6 +465,13 @@ def _build_nodes(
         slot = profile.canonical_slot(modifier.slot)
         raw[slot] = []
         kinds[slot] = modifier.kind
+    shared_slots = [
+        slot for slot in profile.synthesis.core_confounder_slots
+        if profile.canonical_slot(slot) not in {
+            profile.canonical_slot(modifier.slot)
+            for modifier in profile.effect_modifiers
+        }
+    ]
     for slot in shared_slots:
         raw[slot] = []
     for record in records:
