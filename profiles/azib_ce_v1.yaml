@@ -29,12 +29,16 @@ axes:
 overbinding:
   broad_scopes: [PAPER, FIGURE]
   max_fanout: 4
-  required_slots: [current_density, areal_capacity]
+  required_slots: [current_density]
   plausible_test_ranges:
     temperature: [0.0, 50.0]
   suspect_overbinding_scopes:
     temperature: [PAPER]
   ignore_upstream_conflict_slots: [cycle_count]
+
+slot_aliases:
+  electrolyte: electrolyte_concentration
+  temperature: ambient_temperature_reported
 
 contrast:
   min_points: 5
@@ -76,12 +80,16 @@ outcomes:
 effect_modifiers:
   - {slot: current_density, kind: continuous}
   - {slot: areal_capacity, kind: continuous}
-  - {slot: temperature, kind: continuous}
-  - {slot: electrolyte, kind: categorical}
+  - {slot: cell_configuration, kind: categorical}
+  - {slot: electrolyte_concentration, kind: continuous}
+  - {slot: additive_concentration, kind: continuous}
+  - {slot: voltage_window, kind: categorical}
+  - {slot: ambient_temperature_reported, kind: continuous}
+  - {slot: series_condition, kind: categorical}
 
 causal_tiers:
   - {tier: 0, variables: [intervention_category]}
-  - {tier: 1, variables: [current_density, areal_capacity, temperature, electrolyte]}
+  - {tier: 1, variables: [current_density, areal_capacity, cell_configuration, electrolyte_concentration, additive_concentration, voltage_window, ambient_temperature_reported, series_condition]}
   - {tier: 2, variables: [plateau_mean, survival_x, residual_mad, value_at_origin, tail_slope]}
 min_papers_for_layer3: 10
 layer3_min_effect_threshold: 0.1
@@ -92,8 +100,8 @@ max_alerts_per_stratum: 50
 llm_hypothesis_drafter_enabled: false
 
 synthesis:
-  core_confounder_slots: [current_density, areal_capacity, temperature, electrolyte, additive_concentration, cycle_count]
-  stratify_shared_control_slots: [current_density, areal_capacity]
+  core_confounder_slots: [current_density, areal_capacity, cell_configuration, electrolyte_concentration, additive_concentration, voltage_window, ambient_temperature_reported, series_condition, cycle_count]
+  stratify_shared_control_slots: [current_density, areal_capacity, cell_configuration, electrolyte_concentration, additive_concentration, voltage_window, ambient_temperature_reported, series_condition]
 
 outputs:
   audit_report: ingestion_audit_report.md

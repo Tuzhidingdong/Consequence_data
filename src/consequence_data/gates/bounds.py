@@ -19,11 +19,18 @@ class ProfilePhysicalBoundsGate:
     def evaluate(self, context: SeriesContext, index: BundleIndex) -> GateOutcome:
         series = context.series
         profile = context.profile
-        y_values = series.curve.y_values()
+        points = [point for point in series.curve.points if point.y is not None]
+        y_values = [point.y for point in points]
         threshold = max(1, profile.series_min_points)
-        calibrated_y = len(y_values) >= threshold
-        if not y_values or not calibrated_y:
+        if len(y_values) < threshold:
             return GateOutcome(())
+
+        units_by_point = [
+            point.y_unit or series.y_unit
+            for point in points
+        ]
+        observed_units = sorted({unit or "UNSPECIFIED" for unit in units_by_point})
+        unit_detail = f"; observed y_unit(s)={observed_units}"
 
         minimum_expected = profile.axes.y.min_expected_y_max
         if minimum_expected is not None and max(y_values) < minimum_expected:
@@ -33,25 +40,52 @@ class ProfilePhysicalBoundsGate:
                 Severity.REJECT,
                 "SUSPECT_NON_TARGET_SCALE_Y",
                 f"calibrated max(y)={max(y_values):g} is below the profile minimum "
-                f"expected Y maximum {minimum_expected:g}",
+                f"expected Y maximum {minimum_expected:g}{unit_detail}",
             ),))
 
         axis_bounds = profile.axes.y.default_physical_bounds
-        uses_profile_axis_default = not series.y_unit and axis_bounds is not None
-        if uses_profile_axis_default:
-            lower, upper = axis_bounds
-            severity_name = "FLAG"
-        else:
-            rule = profile.bounds.rule_for(series.y_unit)
-            lower, upper = rule.min, rule.max
-            severity_name = rule.severity
+        has_observed_unit = any(unit is not None for unit in units_by_point)
+        uses_profile_axis_default = not has_observed_unit and axis_bounds is not None
+        checked: list[tuple[float, float, float, str | None, str]] = []
+        outside: list[tuple[float, float, float, str | None, str]] = []
+        for point, unit in zip(points, units_by_point):
+            if uses_profile_axis_default:
+                lower, upper, severity_name = axis_bounds[0], axis_bounds[1], "FLAG"
+            else:
+                rule = profile.bounds.rule_for(unit)
+                lower, upper, severity_name = rule.min, rule.max, rule.severity
+            item = (point.y, lower, upper, unit, severity_name)
+            checked.append(item)
+            if point.y < lower or point.y > upper:
+                outside.append(item)
 
-        outside = [value for value in y_values if value < lower or value > upper]
         if not outside:
+            if has_observed_unit:
+                return GateOutcome((Finding(
+                    self.name,
+                    self.level,
+                    Severity.INFO,
+                    "OBSERVED_Y_UNIT",
+                    f"observed y_unit(s)={observed_units}",
+                ),))
             return GateOutcome(())
 
         fraction = len(outside) / len(y_values)
         hard_reject = uses_profile_axis_default and fraction > 0.05
+        severity_name = next(
+            (item[4] for item in outside if item[4] in {"REJECT", "REVIEW", "FLAG"}),
+            "FLAG",
+        )
+        bounds_by_unit: dict[str, tuple[float, float]] = {}
+        for _value, lower, upper, unit, _severity_name in checked:
+            label = unit or "UNSPECIFIED"
+            if label not in bounds_by_unit:
+                bounds_by_unit[label] = (lower, upper)
+        bounds_detail = ", ".join(
+            f"{unit}:[{lower:g}, {upper:g}]"
+            for unit, (lower, upper) in sorted(bounds_by_unit.items())
+        )
+        outside_values = [item[0] for item in outside]
         findings = (
             Finding(
                 self.name,
@@ -60,7 +94,8 @@ class ProfilePhysicalBoundsGate:
                 "OUT_OF_PROFILE_Y_BOUNDS_NON_TARGET_PANEL" if hard_reject else "OUT_OF_PROFILE_BOUNDS",
                 (
                     f"{len(outside)}/{len(y_values)} ({fraction:.1%}) values outside "
-                    f"[{lower:g}, {upper:g}]; observed [{min(outside):g}, {max(outside):g}]"
+                    f"bounds {{{bounds_detail}}}; observed "
+                    f"[{min(outside_values):g}, {max(outside_values):g}]{unit_detail}"
                 ),
             ),
         )

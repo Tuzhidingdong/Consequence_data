@@ -13,7 +13,7 @@ from .contrast import ContrastPair
 from .pipeline import Admission, RunResult
 
 BASE_COLUMNS = [
-    "record_type", "bundle", "panel_id", "series_a", "series_b", "grade", "route",
+    "record_type", "bundle", "figure_id", "panel_key", "panel_contrast_group_id", "panel_id", "series_a", "series_b", "grade", "route",
     "classification", "condition_differences", "one_sided_conditions", "overlap_points",
     "overlap_ratio", "mean_abs_delta", "max_abs_delta", "codes", "reasons",
 ]
@@ -34,7 +34,7 @@ def _outcome_columns(result: RunResult) -> list[str]:
 
 def _series_row(admission: Admission, outcome_columns: list[str]) -> list[str]:
     return [
-        "SERIES", admission.bundle, admission.panel_id, admission.series_id, "",
+        "SERIES", admission.bundle, admission.figure_id or "", admission.panel_key, admission.panel_contrast_group_id or "", admission.panel_id, admission.series_id, "",
         admission.grade.value, admission.route, "", "", "", "", "", "", "",
         ";".join(admission.codes()), "",
     ] + [""] * len(outcome_columns)
@@ -42,7 +42,7 @@ def _series_row(admission: Admission, outcome_columns: list[str]) -> list[str]:
 
 def _contrast_row(pair: ContrastPair, outcome_columns: list[str]) -> list[str]:
     return [
-        "CONTRAST", pair.bundle, pair.panel_id, pair.series_a, pair.series_b, "", "",
+        "CONTRAST", pair.bundle, pair.figure_id or "", pair.panel_key or "", pair.panel_contrast_group_id or "", pair.panel_id, pair.series_a, pair.series_b, "", "",
         pair.classification, "|".join(pair.condition_differences), "|".join(pair.one_sided_conditions),
         str(pair.overlap_points), _fmt(pair.overlap_ratio), _fmt(pair.mean_abs_delta),
         _fmt(pair.max_abs_delta), "", "|".join(pair.reasons),
@@ -56,13 +56,13 @@ def write_outcomes_csv(result: RunResult, path: Path) -> None:
     for admission in result.admissions:
         row = _series_row(admission, outcome_columns)
         rows.append(row)
-        row_by_key[(admission.bundle, admission.panel_id, admission.series_id)] = row
+        row_by_key[(admission.bundle, admission.panel_key, admission.series_id)] = row
     offsets = {
         metric: len(BASE_COLUMNS) + index * len(OUTCOME_FIELDS)
         for index, metric in enumerate(sorted(result.profile.outcomes))
     }
     for entry in result.outcomes:
-        row = row_by_key.get((entry.bundle, entry.panel_id, entry.series_id))
+        row = row_by_key.get((entry.bundle, entry.panel_key, entry.series_id))
         if row is None:
             continue
         start = offsets[entry.metric]
@@ -73,7 +73,7 @@ def write_outcomes_csv(result: RunResult, path: Path) -> None:
             json.dumps(value.diagnostics, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
         ]
     rows.extend(_contrast_row(item, outcome_columns) for item in result.contrasts)
-    rows.sort(key=lambda row: (row[1], row[2], row[0], row[3], row[4]))
+    rows.sort(key=lambda row: (row[1], row[2], row[3], row[0], row[6], row[7]))
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(BASE_COLUMNS + outcome_columns)
@@ -155,13 +155,13 @@ def write_audit_report(result: RunResult, path: Path) -> None:
         (admission, finding)
         for admission in result.admissions
         for finding in admission.findings
-        if finding.code in {"IGNORED_UPSTREAM_CONFLICT", "CONFLICTING_CONDITION"}
+        if finding.code in {"IGNORED_UPSTREAM_CONFLICT", "CONFLICTING_CONDITION", "MISSING_REFERENCED_SERIES"}
     ]
     lines.extend(["", "## Upstream conflict audit", ""])
     if ignored_conflicts:
         lines.extend([
-            "| Bundle | Panel | Series | Finding | Detail |",
-            "|---|---|---|---|---|",
+            "| Bundle | Figure | Panel key | Panel ID | Series | Finding | Detail |",
+            "|---|---|---|---|---|---|---|",
         ])
         for admission, finding in sorted(
             ignored_conflicts,
@@ -169,7 +169,7 @@ def write_audit_report(result: RunResult, path: Path) -> None:
         ):
             detail = finding.detail.replace("|", "\\|")
             lines.append(
-                f"| {admission.bundle} | {admission.panel_id} | {admission.series_id} "
+                f"| {admission.bundle} | {admission.figure_id or ''} | {admission.panel_key} | {admission.panel_id} | {admission.series_id} "
                 f"| {finding.code} | {detail} |"
             )
     else:
@@ -191,7 +191,7 @@ def write_panel_evidence(result: RunResult, path: Path) -> None:
 
     metrics = sorted(result.profile.outcomes)
     columns = [
-        "paper_id", "panel_id", "control_series", "treatment_series",
+        "paper_id", "figure_id", "panel_key", "panel_id", "control_series", "treatment_series",
         "control_basis", "intervention_category",
     ]
     columns.extend(f"ΔY: {metric}" for metric in metrics)
@@ -211,7 +211,7 @@ def write_panel_evidence(result: RunResult, path: Path) -> None:
     ]
     for item in primary:
         row = [
-            item.paper_id or "", item.panel_id, item.control_series_id or "",
+            item.paper_id or "", item.figure_id or "", item.panel_key or "", item.panel_id, item.control_series_id or "",
             item.treatment_series_id or "", item.control_basis,
             item.intervention_category or "",
         ]
@@ -234,8 +234,8 @@ def write_panel_evidence(result: RunResult, path: Path) -> None:
     lines.extend([
         "", "## Appendix: unbased, non-primary, and descriptive pair information", "",
         "The following records are retained for audit but are not represented as baseline-backed primary causal contrasts.",
-        "", "| Paper | Panel | Series A | Series B | Control basis | Reason |",
-        "|---|---|---|---|---|---|",
+        "", "| Paper | Figure | Panel key | Panel ID | Series A | Series B | Control basis | Reason |",
+        "|---|---|---|---|---|---|---|---|",
     ])
     for item in appendix:
         reason = (
@@ -244,21 +244,22 @@ def write_panel_evidence(result: RunResult, path: Path) -> None:
             else "Missing resolved control/treatment role"
         )
         lines.append(
-            f"| {item.paper_id or ''} | {item.panel_id} | {item.series_a} | "
+            f"| {item.paper_id or ''} | {item.figure_id or ''} | {item.panel_key or ''} | {item.panel_id} | {item.series_a} | "
             f"{item.series_b} | {item.control_basis} | {reason} |"
         )
     if not appendix:
-        lines.append("| — | — | — | — | — | None |")
+        lines.append("| — | — | — | — | — | — | — | None |")
 
     lines.extend([
         "", "### Descriptive curve-pair appendix", "",
-        "| Bundle | Panel | Series A | Series B | Class | Overlap | Mean absolute delta |",
-        "|---|---|---|---|---|---:|---:|",
+        "| Bundle | Figure | Panel key | Panel ID | Series A | Series B | Class | Overlap | Mean absolute delta |",
+        "|---|---|---|---|---|---|---|---:|---:|",
     ])
     for item in result.contrasts:
         lines.append(
-            f"| {item.bundle} | {item.panel_id} | {item.series_a} | {item.series_b} | "
-            f"{item.classification} | {_fmt(item.overlap_ratio, 4)} | {_fmt(item.mean_abs_delta, 4)} |"
+            f"| {item.bundle} | {item.figure_id or ''} | {item.panel_key or ''} | {item.panel_id} | "
+            f"{item.series_a} | {item.series_b} | {item.classification} | "
+            f"{_fmt(item.overlap_ratio, 4)} | {_fmt(item.mean_abs_delta, 4)} |"
         )
     lines.extend(["", "Descriptive classifications are not used as a substitute for signed baseline-backed evidence.", ""])
     path.write_text(chr(10).join(lines) + chr(10), encoding="utf-8", newline=chr(10))

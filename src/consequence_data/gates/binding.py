@@ -12,13 +12,24 @@ class OverbindingAndMissingGuard:
     def evaluate(self, context: SeriesContext, index: BundleIndex) -> GateOutcome:
         findings: list[Finding] = []
         policy = context.profile.overbinding
-        effective = context.panel.effective_slots(context.series)
-        ignored = set(policy.ignore_upstream_conflict_slots)
+        effective = context.profile.canonicalize_slots(
+            context.panel.effective_slots(context.series)
+        )
+        ignored = {context.profile.canonical_slot(slot) for slot in policy.ignore_upstream_conflict_slots}
+        required_slots = [context.profile.canonical_slot(slot) for slot in policy.required_slots]
+        suspect_ranges = {
+            context.profile.canonical_slot(slot): bounds
+            for slot, bounds in policy.plausible_test_ranges.items()
+        }
+        suspect_scopes = {
+            context.profile.canonical_slot(slot): scopes
+            for slot, scopes in policy.suspect_overbinding_scopes.items()
+        }
         suspect: set[str] = set()
 
         for slot, condition in sorted(effective.items()):
-            scopes = policy.suspect_overbinding_scopes.get(slot, [])
-            bounds = policy.plausible_test_ranges.get(slot)
+            scopes = suspect_scopes.get(slot, [])
+            bounds = suspect_ranges.get(slot)
             if (
                 condition.status == "REPORTED"
                 and condition.value is not None
@@ -55,7 +66,7 @@ class OverbindingAndMissingGuard:
                     )
                 )
 
-        for slot in policy.required_slots:
+        for slot in required_slots:
             condition = effective.get(slot)
             if slot in suspect or (condition is not None and condition.status == "EXPLICIT_ABSENT"):
                 continue
@@ -79,7 +90,7 @@ class OverbindingAndMissingGuard:
                 )
 
         for slot, condition in sorted(effective.items()):
-            if condition.status == "CONFLICTING_EVIDENCE" and slot not in ignored and slot not in policy.required_slots:
+            if condition.status == "CONFLICTING_EVIDENCE" and slot not in ignored and slot not in required_slots:
                 findings.append(
                     Finding(self.name, self.level, Severity.FLAG, "CONFLICTING_CONDITION", f"{slot} has conflicting evidence")
                 )

@@ -128,7 +128,21 @@ class Profile(ProfileModel):
     layer3_min_pair_observations: int = 6
     max_alerts_per_stratum: int = Field(default=50, ge=1)
     llm_hypothesis_drafter_enabled: bool = False
+    slot_aliases: dict[str, str] = Field(default_factory=dict)
     outputs: OutputPolicy = Field(default_factory=OutputPolicy)
+
+    def canonical_slot(self, slot: str) -> str:
+        """Resolve one legacy slot name to its profile-canonical name."""
+        return self.slot_aliases.get(slot, slot)
+
+    def canonicalize_slots(self, slots: dict[str, Any]) -> dict[str, Any]:
+        """Canonicalize slot keys; an explicitly canonical key takes precedence."""
+        result: dict[str, Any] = {}
+        for name, value in slots.items():
+            canonical = self.canonical_slot(name)
+            if canonical not in result or canonical == name:
+                result[canonical] = value
+        return result
 
 
 def load_profile(path: str | Path) -> Profile:

@@ -7,7 +7,7 @@ import json
 import os
 import time
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +35,9 @@ class Admission:
     y_points: int
     paired_points: int
     findings: tuple[Finding, ...]
+    figure_id: str | None = None
+    panel_contrast_group_id: str | None = None
+    panel_key: str = ""
 
     def codes(self) -> tuple[str, ...]:
         return tuple(sorted({finding.code for finding in self.findings}))
@@ -47,6 +50,9 @@ class OutcomeEntry:
     series_id: str
     metric: str
     result: OutcomeResult
+    figure_id: str | None = None
+    panel_contrast_group_id: str | None = None
+    panel_key: str = ""
 
 
 @dataclass
@@ -91,9 +97,96 @@ class RunResult:
         }
 
 
-def _admissions_for_bundle(bundle: Bundle, source: str, profile: Profile, index) -> list[Admission]:
+def _panel_key_map(panels: list[Panel]) -> list[str]:
+    """Build collision-free panel keys without relying on local panel_id values."""
+    keys: list[str] = []
+    seen: set[str] = set()
+    for index, panel in enumerate(panels):
+        candidate = panel.panel_contrast_group_id or (
+            f"{panel.figure_id or ''}::{panel.panel_id}::{index}"
+        )
+        key = candidate
+        if key in seen:
+            key = f"{candidate}::{index}"
+        while key in seen:
+            key = f"{key}::{index}"
+        seen.add(key)
+        keys.append(key)
+    return keys
+
+
+def _quarantined_series_ids(panel: Panel) -> set[str]:
+    ids: set[str] = set()
+    for item in panel.quarantined_out_of_bounds_series:
+        if isinstance(item, str) and item:
+            ids.add(item)
+        elif isinstance(item, dict):
+            value = item.get("series_id") or item.get("id")
+            if isinstance(value, str) and value:
+                ids.add(value)
+    return ids
+
+
+def _record_missing_reference(
+    admissions: list[Admission],
+    source: str,
+    panel: Panel,
+    panel_key: str,
+    series_id: str,
+    reason: str,
+) -> None:
+    """Record a fail-closed panel/series reference instead of raising."""
+    finding = Finding(
+        gate="PanelReferenceAudit",
+        level=0,
+        severity=Severity.REVIEW,
+        code="MISSING_REFERENCED_SERIES",
+        detail=f"{reason}; figure_id={panel.figure_id or ''}; panel_id={panel.panel_id}; series_id={series_id}",
+    )
+    matched = False
+    for position, admission in enumerate(admissions):
+        if admission.panel_key != panel_key or admission.series_id != series_id:
+            continue
+        matched = True
+        if finding in admission.findings:
+            continue
+        findings = admission.findings + (finding,)
+        grade = (
+            AdmissionGrade.REJECTED
+            if admission.grade is AdmissionGrade.REJECTED
+            else AdmissionGrade.NEEDS_REVIEW
+        )
+        admissions[position] = replace(admission, grade=grade, findings=findings)
+    if matched:
+        return
+    admissions.append(
+        Admission(
+            bundle=source,
+            panel_id=panel.panel_id,
+            series_id=series_id,
+            grade=AdmissionGrade.NEEDS_REVIEW,
+            route="GEOMETRY_ONLY",
+            n_points=0,
+            x_points=0,
+            y_points=0,
+            paired_points=0,
+            findings=(finding,),
+            figure_id=panel.figure_id,
+            panel_contrast_group_id=panel.panel_contrast_group_id,
+            panel_key=panel_key,
+        )
+    )
+
+def _admissions_for_bundle(
+    bundle: Bundle,
+    source: str,
+    profile: Profile,
+    index,
+    panel_keys: list[str] | None = None,
+) -> list[Admission]:
     admissions: list[Admission] = []
-    for panel in bundle.panels:
+    keys = panel_keys if panel_keys is not None else _panel_key_map(bundle.panels)
+    for panel_index, panel in enumerate(bundle.panels):
         for series in panel.series:
             context = SeriesContext(bundle_name=source, panel=panel, series=series, profile=profile)
             findings: list[Finding] = []
@@ -116,6 +209,9 @@ def _admissions_for_bundle(bundle: Bundle, source: str, profile: Profile, index)
                     y_points=sum(1 for point in points if point.y is not None),
                     paired_points=sum(1 for point in points if point.x is not None and point.y is not None),
                     findings=tuple(findings),
+                    figure_id=panel.figure_id,
+                    panel_contrast_group_id=panel.panel_contrast_group_id,
+                    panel_key=keys[panel_index],
                 )
             )
     return admissions
@@ -143,31 +239,72 @@ def _bundle_summary(bundle: Bundle) -> Bundle:
     return Bundle(
         schema_version=bundle.schema_version,
         paper_id=bundle.paper_id,
-        panels=[Panel(panel_id=panel.panel_id) for panel in bundle.panels],
+        panels=[Panel(
+            panel_id=panel.panel_id,
+            figure_id=panel.figure_id,
+            paper_id=panel.paper_id,
+            panel_contrast_group_id=panel.panel_contrast_group_id,
+            causal_readiness=panel.causal_readiness,
+            readiness_reasons=list(panel.readiness_reasons),
+            causal_readiness_warnings=list(panel.causal_readiness_warnings),
+            quarantined_out_of_bounds_series=list(panel.quarantined_out_of_bounds_series),
+        ) for panel in bundle.panels],
     )
 
 
 def _process_bundle(
     bundle: Bundle, source: str, profile: Profile, index: BundleIndex
 ) -> tuple[list[Admission], list[ContrastPair], list[OutcomeEntry], list[WithinPanelContrastRecord]]:
-    admissions = _admissions_for_bundle(bundle, source, profile, index)
+    panel_keys = _panel_key_map(bundle.panels)
+    admissions = _admissions_for_bundle(bundle, source, profile, index, panel_keys)
     if bundle.paper_id is not None:
         for panel in bundle.panels:
             if panel.paper_id is None:
                 panel.paper_id = bundle.paper_id
+
+    panel_lookup = {panel_keys[index]: panel for index, panel in enumerate(bundle.panels)}
+    quarantined_by_key = {
+        panel_keys[index]: _quarantined_series_ids(panel)
+        for index, panel in enumerate(bundle.panels)
+    }
+    for index, panel in enumerate(bundle.panels):
+        for series_id in sorted(quarantined_by_key[panel_keys[index]]):
+            _record_missing_reference(
+                admissions, source, panel, panel_keys[index], series_id,
+                "series is quarantined by upstream bounds validation",
+            )
+
     eligible: dict[str, set[str]] = defaultdict(set)
     for admission in admissions:
         if admission.grade is not AdmissionGrade.REJECTED and admission.route == ROUTE_XY:
-            eligible[admission.panel_id].add(admission.series_id)
+            eligible[admission.panel_key].add(admission.series_id)
 
     panel_outcomes: dict[str, dict[str, dict[str, OutcomeResult]]] = {}
+    valid_by_panel: dict[str, set[str]] = {}
     outcome_entries: list[OutcomeEntry] = []
-    panel_lookup = {panel.panel_id: panel for panel in bundle.panels}
-    for panel_id in sorted(eligible):
-        panel = panel_lookup[panel_id]
+    for panel_key in sorted(eligible):
+        panel = panel_lookup[panel_key]
         values_by_series: dict[str, dict[str, OutcomeResult]] = {}
-        for series_id in sorted(eligible[panel_id]):
-            series = next(item for item in panel.series if item.series_id == series_id)
+        valid_ids: set[str] = set()
+        series_counts = Counter(item.series_id for item in panel.series)
+        series_by_id = {item.series_id: item for item in panel.series}
+        quarantined = quarantined_by_key[panel_key]
+        for series_id in sorted(eligible[panel_key]):
+            if series_id in quarantined:
+                continue
+            if series_counts.get(series_id, 0) != 1:
+                _record_missing_reference(
+                    admissions, source, panel, panel_key, series_id,
+                    "series reference is missing or ambiguous in the current panel",
+                )
+                continue
+            series = series_by_id.get(series_id)
+            if series is None:
+                _record_missing_reference(
+                    admissions, source, panel, panel_key, series_id,
+                    "series reference does not exist in the current panel",
+                )
+                continue
             paired = series.curve.paired()
             values = calculate_outcomes(
                 [item[0] for item in paired],
@@ -175,25 +312,41 @@ def _process_bundle(
                 profile.outcomes,
             )
             values_by_series[series_id] = values
+            valid_ids.add(series_id)
             for metric, value in sorted(values.items()):
-                outcome_entries.append(OutcomeEntry(source, panel_id, series_id, metric, value))
-        panel_outcomes[panel_id] = values_by_series
+                outcome_entries.append(OutcomeEntry(
+                    bundle=source,
+                    panel_id=panel.panel_id,
+                    series_id=series_id,
+                    metric=metric,
+                    result=value,
+                    figure_id=panel.figure_id,
+                    panel_contrast_group_id=panel.panel_contrast_group_id,
+                    panel_key=panel_key,
+                ))
+        panel_outcomes[panel_key] = values_by_series
+        valid_by_panel[panel_key] = valid_ids
 
     contrasts: list[ContrastPair] = []
     signed_records: list[WithinPanelContrastRecord] = []
-    for panel_id in sorted(eligible):
-        panel = panel_lookup[panel_id]
-        allowed = eligible[panel_id]
-        contrasts.extend(compare_panel(source, panel, profile, allowed_ids=allowed))
+    for panel_key in sorted(valid_by_panel):
+        panel = panel_lookup[panel_key]
+        allowed = valid_by_panel[panel_key]
+        if not allowed:
+            continue
+        contrasts.extend(compare_panel(
+            source, panel, profile, allowed_ids=allowed, panel_key=panel_key
+        ))
         signed_records.extend(
             build_within_panel_contrasts(
-                source, panel, profile, panel_outcomes[panel_id], allowed_ids=allowed
+                source, panel, profile, panel_outcomes[panel_key],
+                allowed_ids=allowed, panel_key=panel_key,
             )
         )
-    admissions.sort(key=lambda item: (item.bundle, item.panel_id, item.series_id))
-    contrasts.sort(key=lambda item: (item.bundle, item.panel_id, item.series_a, item.series_b))
-    outcome_entries.sort(key=lambda item: (item.bundle, item.panel_id, item.series_id, item.metric))
-    signed_records.sort(key=lambda item: (item.bundle, item.panel_id, item.series_a, item.series_b))
+    admissions.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key, item.panel_id, item.series_id))
+    contrasts.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key or "", item.panel_id, item.series_a, item.series_b))
+    outcome_entries.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key, item.panel_id, item.series_id, item.metric))
+    signed_records.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key or "", item.panel_id, item.series_a, item.series_b))
     return admissions, contrasts, outcome_entries, signed_records
 
 
@@ -210,7 +363,7 @@ def _cache_bundle_result(
 ) -> dict[str, Any]:
     admissions, contrasts, outcomes, signed = processed
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "source": source,
         "sha256": source_sha256 or _sha256_file(path),
         "profile_sha256": profile_sha,
@@ -218,13 +371,26 @@ def _cache_bundle_result(
         "bundle": {
             "schema_version": bundle.schema_version,
             "paper_id": bundle.paper_id,
-            "panel_ids": [panel.panel_id for panel in bundle.panels],
+            "panels": [
+                {
+                    "panel_id": panel.panel_id,
+                    "figure_id": panel.figure_id,
+                    "panel_contrast_group_id": panel.panel_contrast_group_id,
+                    "causal_readiness": panel.causal_readiness,
+                    "readiness_reasons": panel.readiness_reasons,
+                    "causal_readiness_warnings": panel.causal_readiness_warnings,
+                    "quarantined_out_of_bounds_series": panel.quarantined_out_of_bounds_series,
+                }
+                for panel in bundle.panels
+            ],
             "point_count": point_count,
         },
         "prune_stats": stats.as_dict(),
         "admissions": [
             {
                 "bundle": item.bundle, "panel_id": item.panel_id, "series_id": item.series_id,
+                "figure_id": item.figure_id, "panel_contrast_group_id": item.panel_contrast_group_id,
+                "panel_key": item.panel_key,
                 "grade": item.grade.value, "route": item.route, "n_points": item.n_points,
                 "x_points": item.x_points, "y_points": item.y_points,
                 "paired_points": item.paired_points,
@@ -242,7 +408,10 @@ def _cache_bundle_result(
         "contrasts": [
             {
                 "bundle": item.bundle, "panel_id": item.panel_id,
-                "series_a": item.series_a, "series_b": item.series_b,
+                "figure_id": item.figure_id, "panel_contrast_group_id": item.panel_contrast_group_id,
+                "panel_key": item.panel_key,
+                "series_a": item.series_a,
+                "series_b": item.series_b,
                 "classification": item.classification,
                 "condition_differences": list(item.condition_differences),
                 "one_sided_conditions": list(item.one_sided_conditions),
@@ -255,6 +424,8 @@ def _cache_bundle_result(
         "outcomes": [
             {
                 "bundle": item.bundle, "panel_id": item.panel_id, "series_id": item.series_id,
+                "figure_id": item.figure_id, "panel_contrast_group_id": item.panel_contrast_group_id,
+                "panel_key": item.panel_key,
                 "metric": item.metric,
                 "result": {
                     "value": item.result.value, "dispersion": item.result.dispersion,
@@ -268,6 +439,8 @@ def _cache_bundle_result(
         "within_panel_contrasts": [
             {
                 "bundle": item.bundle, "paper_id": item.paper_id, "panel_id": item.panel_id,
+                "figure_id": item.figure_id, "panel_contrast_group_id": item.panel_contrast_group_id,
+                "panel_key": item.panel_key,
                 "series_a": item.series_a, "series_b": item.series_b,
                 "control_series_id": item.control_series_id,
                 "treatment_series_id": item.treatment_series_id,
@@ -292,10 +465,27 @@ def _restore_cache(payload: dict[str, Any]) -> tuple[
     list[WithinPanelContrastRecord], PruneStats, int
 ]:
     bundle_data = payload["bundle"]
+    panel_rows = bundle_data.get("panels")
+    if isinstance(panel_rows, list):
+        panels = [
+            Panel(
+                panel_id=item.get("panel_id", ""),
+                figure_id=item.get("figure_id"),
+                panel_contrast_group_id=item.get("panel_contrast_group_id"),
+                causal_readiness=item.get("causal_readiness"),
+                readiness_reasons=item.get("readiness_reasons", []),
+                causal_readiness_warnings=item.get("causal_readiness_warnings", []),
+                quarantined_out_of_bounds_series=item.get("quarantined_out_of_bounds_series", []),
+            )
+            for item in panel_rows
+            if isinstance(item, dict)
+        ]
+    else:
+        panels = [Panel(panel_id=item) for item in bundle_data.get("panel_ids", [])]
     bundle = Bundle(
         schema_version=bundle_data.get("schema_version"),
         paper_id=bundle_data.get("paper_id"),
-        panels=[Panel(panel_id=item) for item in bundle_data.get("panel_ids", [])],
+        panels=panels,
     )
     admissions = []
     for item in payload.get("admissions", []):
@@ -311,6 +501,9 @@ def _restore_cache(payload: dict[str, Any]) -> tuple[
             grade=AdmissionGrade(item["grade"]), route=item["route"],
             n_points=item["n_points"], x_points=item["x_points"], y_points=item["y_points"],
             paired_points=item["paired_points"], findings=findings,
+            figure_id=item.get("figure_id"),
+            panel_contrast_group_id=item.get("panel_contrast_group_id"),
+            panel_key=item.get("panel_key", ""),
         ))
     contrasts = [
         ContrastPair(
@@ -321,6 +514,9 @@ def _restore_cache(payload: dict[str, Any]) -> tuple[
             overlap_points=item["overlap_points"], overlap_ratio=item.get("overlap_ratio"),
             mean_abs_delta=item.get("mean_abs_delta"), max_abs_delta=item.get("max_abs_delta"),
             reasons=tuple(item.get("reasons", [])),
+            figure_id=item.get("figure_id"),
+            panel_contrast_group_id=item.get("panel_contrast_group_id"),
+            panel_key=item.get("panel_key"),
         )
         for item in payload.get("contrasts", [])
     ]
@@ -328,6 +524,9 @@ def _restore_cache(payload: dict[str, Any]) -> tuple[
         OutcomeEntry(
             bundle=item["bundle"], panel_id=item["panel_id"], series_id=item["series_id"],
             metric=item["metric"], result=OutcomeResult(**item["result"]),
+            figure_id=item.get("figure_id"),
+            panel_contrast_group_id=item.get("panel_contrast_group_id"),
+            panel_key=item.get("panel_key", ""),
         )
         for item in payload.get("outcomes", [])
     ]
@@ -346,6 +545,9 @@ def _restore_cache(payload: dict[str, Any]) -> tuple[
             outcome_deltas=item.get("outcome_deltas", {}),
             survival_relations=item.get("survival_relations", {}),
             effect_modifier_values=item.get("effect_modifier_values", {}),
+            figure_id=item.get("figure_id"),
+            panel_contrast_group_id=item.get("panel_contrast_group_id"),
+            panel_key=item.get("panel_key"),
         )
         for item in payload.get("within_panel_contrasts", [])
     ]
@@ -671,6 +873,7 @@ def run(
                 and previous_profile_sha == profile_sha
                 and old_entry.get("sha256") == item["sha256"]
                 and not (set(item["series_ids"]) & changed_duplicate_ids)
+                and cached_payload.get("schema_version") == 2
                 and cached_payload.get("sha256") == item["sha256"]
                 and cached_payload.get("profile_sha256") == profile_sha
                 and cached_payload.get("series_ids") == item["series_ids"]
@@ -749,10 +952,10 @@ def run(
             except OSError:
                 pass
 
-    admissions.sort(key=lambda item: (item.bundle, item.panel_id, item.series_id))
-    contrasts.sort(key=lambda item: (item.bundle, item.panel_id, item.series_a, item.series_b))
-    outcomes.sort(key=lambda item: (item.bundle, item.panel_id, item.series_id, item.metric))
-    signed_records.sort(key=lambda item: (item.bundle, item.panel_id, item.series_a, item.series_b))
+    admissions.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key, item.panel_id, item.series_id))
+    contrasts.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key or "", item.panel_id, item.series_a, item.series_b))
+    outcomes.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key, item.panel_id, item.series_id, item.metric))
+    signed_records.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key or "", item.panel_id, item.series_a, item.series_b))
     duration = time.perf_counter() - started
     gate_counts = Counter(finding.code for admission in admissions for finding in admission.findings)
     grade_counts = Counter(admission.grade.value for admission in admissions)

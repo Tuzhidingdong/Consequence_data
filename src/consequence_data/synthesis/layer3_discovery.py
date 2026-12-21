@@ -49,8 +49,9 @@ def _delta(record: WithinPanelContrastRecord, metric: str) -> float | None:
 
 def _contrast_id(record: WithinPanelContrastRecord, metric: str | None = None) -> str:
     payload = [
-        _paper(record), record.panel_id, record.control_series_id,
-        record.treatment_series_id, metric,
+        _paper(record), record.figure_id, record.panel_key,
+        record.panel_contrast_group_id, record.panel_id,
+        record.control_series_id, record.treatment_series_id, metric,
     ]
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return "ctr_" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
@@ -218,6 +219,9 @@ def _contradiction_analysis(
                     "left": {
                         "contrast_id": left_id,
                         "paper_id": _paper(left),
+                        "figure_id": left.figure_id,
+                        "panel_key": left.panel_key,
+                        "panel_contrast_group_id": left.panel_contrast_group_id,
                         "panel_id": left.panel_id,
                         "control_series": left.control_series_id,
                         "treatment_series": left.treatment_series_id,
@@ -226,6 +230,9 @@ def _contradiction_analysis(
                     "right": {
                         "contrast_id": right_id,
                         "paper_id": _paper(right),
+                        "figure_id": right.figure_id,
+                        "panel_key": right.panel_key,
+                        "panel_contrast_group_id": right.panel_contrast_group_id,
                         "panel_id": right.panel_id,
                         "control_series": right.control_series_id,
                         "treatment_series": right.treatment_series_id,
@@ -391,12 +398,15 @@ def build_evidence_ledgers(
                 {
                     "contrast_id": _contrast_id(record, metric),
                     "paper_id": _paper(record),
+                    "figure_id": record.figure_id,
+                    "panel_key": record.panel_key,
+                    "panel_contrast_group_id": record.panel_contrast_group_id,
                     "panel_id": record.panel_id,
                     "control_series": record.control_series_id,
                     "treatment_series": record.treatment_series_id,
                 }
                 for record in sorted(members, key=lambda item: (
-                    _paper(item), item.panel_id, item.control_series_id or "", item.treatment_series_id or ""
+                    _paper(item), item.figure_id or "", item.panel_key or "", item.panel_id, item.control_series_id or "", item.treatment_series_id or ""
                 ))
             ],
         })

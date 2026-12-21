@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from typing import Any, Iterator
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 
 def _finite_or_none(value: Any) -> Any:
@@ -80,6 +80,9 @@ class CurvePoint(SchemaModel):
     px: float | None = None
     py: float | None = None
     y_status: str | None = None
+    x_unit: str | None = None
+    y_unit: str | None = None
+    point_provenance: Any = None
 
     @field_validator("x", "y", "px", "py", mode="before")
     @classmethod
@@ -137,11 +140,16 @@ class Panel(SchemaModel):
     panel_id: str
     figure_id: str | None = None
     paper_id: str | None = None
-    contrast_group_id: str | None = None
+    panel_contrast_group_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("panel_contrast_group_id", "contrast_group_id"),
+    )
     shared_controls: dict[str, ConditionSlot] = Field(default_factory=dict)
     contrast_variables: dict[str, Any] = Field(default_factory=dict)
     causal_readiness: str | None = None
     readiness_reasons: list[str] = Field(default_factory=list)
+    causal_readiness_warnings: list[str] = Field(default_factory=list)
+    quarantined_out_of_bounds_series: list[Any] = Field(default_factory=list)
     series: list[Series] = Field(default_factory=list)
 
     def effective_slots(self, series: Series) -> dict[str, ConditionSlot]:

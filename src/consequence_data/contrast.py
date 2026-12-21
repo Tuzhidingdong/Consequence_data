@@ -35,6 +35,9 @@ class ContrastPair:
     mean_abs_delta: float | None
     max_abs_delta: float | None
     reasons: tuple[str, ...]
+    figure_id: str | None = None
+    panel_contrast_group_id: str | None = None
+    panel_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,10 +67,17 @@ class WithinPanelContrastRecord:
     outcome_deltas: dict[str, dict[str, Any]]
     survival_relations: dict[str, str]
     effect_modifier_values: dict[str, dict[str, Any]] = field(default_factory=dict)
+    figure_id: str | None = None
+    panel_contrast_group_id: str | None = None
+    panel_key: str | None = None
 
 
-def _signature(panel: Panel, series: Series) -> dict[str, tuple[str, str, str]]:
-    effective = panel.effective_slots(series)
+def _effective_slots(panel: Panel, series: Series, profile: Profile) -> dict[str, ConditionSlot]:
+    return profile.canonicalize_slots(panel.effective_slots(series))
+
+
+def _signature(panel: Panel, series: Series, profile: Profile) -> dict[str, tuple[str, str, str]]:
+    effective = _effective_slots(panel, series, profile)
     result: dict[str, tuple[str, str, str]] = {}
     for slot, condition in effective.items():
         if condition.status == "REPORTED" and condition.value is not None:
@@ -110,17 +120,21 @@ def _interp(x: list[float], y: list[float], grid: np.ndarray) -> np.ndarray | No
 
 
 def compare_series(
-    bundle: str, panel: Panel, left: Series, right: Series, profile: Profile
+    bundle: str, panel: Panel, left: Series, right: Series, profile: Profile,
+    *, panel_key: str | None = None,
 ) -> ContrastPair:
     """Compare one ordered pair using condition deltas and common-grid shape."""
-    signature_left = _signature(panel, left)
-    signature_right = _signature(panel, right)
+    signature_left = _signature(panel, left, profile)
+    signature_right = _signature(panel, right, profile)
     differences, one_sided = _compare_conditions(signature_left, signature_right)
     reasons: list[str] = []
     if left.y_unit and right.y_unit and left.y_unit != right.y_unit:
         return ContrastPair(
             bundle, panel.panel_id, left.series_id, right.series_id, CLASS_INCOMPATIBLE,
             differences, one_sided, 0, None, None, None, ("different y units",),
+            figure_id=panel.figure_id,
+            panel_contrast_group_id=panel.panel_contrast_group_id,
+            panel_key=panel_key,
         )
     paired_left = left.curve.paired()
     paired_right = right.curve.paired()
@@ -128,6 +142,9 @@ def compare_series(
         return ContrastPair(
             bundle, panel.panel_id, left.series_id, right.series_id, CLASS_INSUFFICIENT,
             differences, one_sided, 0, None, None, None, ("fewer than two paired points",),
+            figure_id=panel.figure_id,
+            panel_contrast_group_id=panel.panel_contrast_group_id,
+            panel_key=panel_key,
         )
     x_left = [item[0] for item in paired_left]
     y_left = [item[1] for item in paired_left]
@@ -138,6 +155,9 @@ def compare_series(
         return ContrastPair(
             bundle, panel.panel_id, left.series_id, right.series_id, CLASS_INSUFFICIENT,
             differences, one_sided, 0, None, None, None, ("no common x range",),
+            figure_id=panel.figure_id,
+            panel_contrast_group_id=panel.panel_contrast_group_id,
+            panel_key=panel_key,
         )
     grid = np.linspace(low, high, int(profile.contrast.grid_size))
     values_left, values_right = _interp(x_left, y_left, grid), _interp(x_right, y_right, grid)
@@ -145,6 +165,9 @@ def compare_series(
         return ContrastPair(
             bundle, panel.panel_id, left.series_id, right.series_id, CLASS_INSUFFICIENT,
             differences, one_sided, 0, None, None, None, ("cannot interpolate on the common grid",),
+            figure_id=panel.figure_id,
+            panel_contrast_group_id=panel.panel_contrast_group_id,
+            panel_key=panel_key,
         )
     delta = np.abs(values_left - values_right)
     span = max(float(np.ptp(values_left)), float(np.ptp(values_right)), 1e-12)
@@ -180,6 +203,9 @@ def compare_series(
     return ContrastPair(
         bundle, panel.panel_id, left.series_id, right.series_id, classification,
         differences, one_sided, overlap_points, overlap, mean_delta, max_delta, tuple(reasons),
+        figure_id=panel.figure_id,
+        panel_contrast_group_id=panel.panel_contrast_group_id,
+        panel_key=panel_key,
     )
 
 
@@ -188,6 +214,7 @@ def compare_panel(
     panel: Panel,
     profile: Profile,
     allowed_ids: set[str] | None = None,
+    *, panel_key: str | None = None,
 ) -> list[ContrastPair]:
     """Compare eligible pairs in deterministic order."""
     series = sorted(
@@ -199,7 +226,7 @@ def compare_panel(
         for i in range(len(series))
         for j in range(i + 1, len(series))
     ][: profile.contrast.max_pairs_per_panel]
-    return [compare_series(bundle, panel, left, right, profile) for left, right in pairs]
+    return [compare_series(bundle, panel, left, right, profile, panel_key=panel_key) for left, right in pairs]
 
 
 def _label(series: Series) -> str:
@@ -239,7 +266,7 @@ def _number(value: Any) -> float | None:
 
 def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -> RoleResolution:
     """Resolve roles without inventing a baseline when evidence is ambiguous."""
-    left_slots, right_slots = panel.effective_slots(left), panel.effective_slots(right)
+    left_slots, right_slots = _effective_slots(panel, left, profile), _effective_slots(panel, right, profile)
 
     absent_left = sorted(
         slot for slot, item in left_slots.items()
@@ -281,7 +308,7 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
         values = []
         unit = ""
         for candidate in panel.series:
-            item = panel.effective_slots(candidate).get(slot)
+            item = _effective_slots(panel, candidate, profile).get(slot)
             if item is not None and item.status == "REPORTED" and item.value is not None:
                 number = _number(item.value)
                 if number is not None:
@@ -325,7 +352,7 @@ def _status_for(slot: str, item: ConditionSlot | None, profile: Profile) -> str:
 def _shared_controls(
     panel: Panel, left: Series, right: Series, profile: Profile
 ) -> tuple[tuple[str, str, str, str, str], ...]:
-    a, b = panel.effective_slots(left), panel.effective_slots(right)
+    a, b = _effective_slots(panel, left, profile), _effective_slots(panel, right, profile)
     rows = []
     for slot in sorted(set(a) & set(b)):
         left_item, right_item = a[slot], b[slot]
@@ -342,9 +369,10 @@ def _shared_controls(
 def _confounder_ledger(
     panel: Panel, left: Series, right: Series, profile: Profile
 ) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
-    a, b = panel.effective_slots(left), panel.effective_slots(right)
+    a, b = _effective_slots(panel, left, profile), _effective_slots(panel, right, profile)
     not_reported, statuses = [], []
-    for slot in sorted(profile.synthesis.core_confounder_slots):
+    for configured_slot in sorted(profile.synthesis.core_confounder_slots):
+        slot = profile.canonical_slot(configured_slot)
         status_a, status_b = _status_for(slot, a.get(slot), profile), _status_for(slot, b.get(slot), profile)
         if status_a == status_b:
             status = status_a
@@ -364,10 +392,11 @@ def _effect_modifier_values(
     panel: Panel, left: Series, right: Series, profile: Profile
 ) -> dict[str, dict[str, Any]]:
     """Retain only modifiers reported consistently on both sides of a pair."""
-    left_slots, right_slots = panel.effective_slots(left), panel.effective_slots(right)
+    left_slots, right_slots = _effective_slots(panel, left, profile), _effective_slots(panel, right, profile)
     values: dict[str, dict[str, Any]] = {}
     for modifier in profile.effect_modifiers:
-        a, b = left_slots.get(modifier.slot), right_slots.get(modifier.slot)
+        slot = profile.canonical_slot(modifier.slot)
+        a, b = left_slots.get(slot), right_slots.get(slot)
         status_a, status_b = _status_for(modifier.slot, a, profile), _status_for(modifier.slot, b, profile)
         entry: dict[str, Any] = {"kind": modifier.kind, "status": "NOT_REPORTED"}
         if status_a == status_b == "REPORTED" and a is not None and b is not None:
@@ -385,7 +414,7 @@ def _effect_modifier_values(
             entry["status"] = "SUSPECT_OVERBINDING"
         elif status_a == status_b == "EXPLICIT_ABSENT":
             entry["status"] = "EXPLICIT_ABSENT"
-        values[modifier.slot] = entry
+        values[slot] = entry
     return values
 
 
@@ -396,6 +425,7 @@ def build_within_panel_contrasts(
     outcomes_by_series: dict[str, dict[str, OutcomeResult]],
     *,
     allowed_ids: set[str] | None = None,
+    *, panel_key: str | None = None,
 ) -> list[WithinPanelContrastRecord]:
     """Build signed contrast records from admitted series in one panel."""
     series = sorted(
@@ -471,6 +501,9 @@ def build_within_panel_contrasts(
                     outcome_deltas=deltas,
                     survival_relations=survival,
                     effect_modifier_values=_effect_modifier_values(panel, left, right, profile),
+                    figure_id=panel.figure_id,
+                    panel_contrast_group_id=panel.panel_contrast_group_id,
+                    panel_key=panel_key,
                 )
             )
             if len(records) >= profile.contrast.max_pairs_per_panel:

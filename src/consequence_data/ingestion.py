@@ -30,6 +30,17 @@ from .schema import (
 )
 
 
+# Keys explicitly retained from the upstream bundle contract.
+PRESERVE_KEYS: frozenset[str] = frozenset(
+    {
+        "causal_readiness_warnings",
+        "quarantined_out_of_bounds_series",
+        "x_unit",
+        "y_unit",
+        "point_provenance",
+    }
+)
+
 # Keys removed from every JSON object during parsing. The list targets
 # V5.3.4 bundle fields that are either large debug payloads or free text.
 DEFAULT_DROP_KEYS: frozenset[str] = frozenset(
@@ -129,7 +140,7 @@ class _Pruner:
     def hook(self, pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         kept: dict[str, Any] = {}
         for key, value in pairs:
-            if key in self._drop_keys:
+            if key in self._drop_keys and key not in PRESERVE_KEYS:
                 self._stats.record(key, value)
             else:
                 kept[key] = value
@@ -224,6 +235,9 @@ def _as_curve(raw: Any) -> Curve:
                 px=item.get("pixel_x"),
                 py=item.get("pixel_y"),
                 y_status=item.get("y_mapping_status"),
+                x_unit=item.get("x_unit"),
+                y_unit=item.get("y_unit"),
+                point_provenance=item.get("point_provenance"),
             )
         )
     return Curve(status=raw.get("status"), points=points)
@@ -286,13 +300,17 @@ def _as_panel(raw: Any) -> Panel | None:
         panel_id=str(raw.get("panel_id") or ""),
         figure_id=raw.get("figure_id"),
         paper_id=raw.get("paper_id"),
-        contrast_group_id=raw.get("panel_contrast_group_id"),
+        panel_contrast_group_id=raw.get("panel_contrast_group_id", raw.get("contrast_group_id")),
         shared_controls=shared,
         contrast_variables=contrast if isinstance(contrast, dict) else {},
         causal_readiness=raw.get("causal_readiness"),
         readiness_reasons=[
             str(reason) for reason in (raw.get("causal_readiness_reasons") or [])
         ],
+        causal_readiness_warnings=[
+            str(warning) for warning in (raw.get("causal_readiness_warnings") or [])
+        ],
+        quarantined_out_of_bounds_series=list(raw.get("quarantined_out_of_bounds_series") or []),
         series=series,
     )
 
