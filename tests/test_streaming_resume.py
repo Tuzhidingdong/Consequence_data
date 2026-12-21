@@ -7,6 +7,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
+from consequence_data import __version__
 from consequence_data.pipeline import run, write_outputs
 from conftest import make_point, make_profile, make_series, write_bundle
 
@@ -73,7 +74,7 @@ def test_streaming_chunk_flush_and_resume_are_idempotent(tmp_path: Path, monkeyp
     }
     assert first_summary == second_summary
     assert len(manifest["output_artifacts"]) == 11
-    assert manifest["code_schema_version"] == "1.0.0"
+    assert manifest["code_schema_version"] == __version__
     assert manifest["profile_sha256"]
     assert all(
         entry["sha256"] == hashlib.sha256((output / entry["path"]).read_bytes()).hexdigest()

@@ -159,6 +159,8 @@ def build_layer1_report(
                 status = dict(record.confounder_statuses).get(slot, "NOT_REPORTED")
                 counts[status if status in counts else "NOT_REPORTED"] += 1
             coverage[slot] = counts
+            for alias in profile.aliases_for_slot(slot):
+                coverage[alias] = counts
         strata.append({
             "intervention_category": category,
             "shared_controls": [
@@ -178,6 +180,8 @@ def build_layer1_report(
             status = dict(record.confounder_statuses).get(slot, "NOT_REPORTED")
             counts[status if status in counts else "NOT_REPORTED"] += 1
         overall_coverage[slot] = counts
+        for alias in profile.aliases_for_slot(slot):
+            overall_coverage[alias] = counts
 
     return {
         "schema_version": "1",

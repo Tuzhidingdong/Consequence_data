@@ -219,6 +219,9 @@ def _missingness_shift(records: list[WithinPanelContrastRecord], metric: str, pr
             "mean_shift": complete_mean - full_mean,
             "audit_note": "Complete cases require REPORTED for this slot; full sample retains missing and suspect statuses without imputation.",
         }
+    for slot, item in list(result.items()):
+        for alias in profile.aliases_for_slot(slot):
+            result[alias] = item
     return result
 
 
@@ -275,6 +278,12 @@ def _modifier_analysis(
     records: list[WithinPanelContrastRecord], metric: str, profile: Profile
 ) -> dict[str, Any]:
     result: dict[str, Any] = {}
+
+    def store(slot: str, value: dict[str, Any]) -> None:
+        result[slot] = value
+        for alias in profile.aliases_for_slot(slot):
+            result[alias] = value
+
     for modifier in profile.effect_modifiers:
         rows = []
         for record in records:
@@ -300,19 +309,19 @@ def _modifier_analysis(
         if modifier.kind == "continuous":
             distinct = {row["x"] for row in rows}
             if len(rows) < 4 or len(papers) < MIN_INDEPENDENT_PAPERS or len(distinct) < 3:
-                result[modifier.slot] = {
+                store(modifier.slot, {
                     "kind": modifier.kind,
                     "status": "INSUFFICIENT_SAMPLE_FOR_LAYER2",
                     "n_usable_records": len(rows),
                     "n_independent_papers": len(papers),
                     "slope": None,
                     "p_value": None,
-                }
+                })
             else:
                 analysis = _weighted_regression(rows)
                 analysis["kind"] = modifier.kind
                 analysis["n_usable_records"] = len(rows)
-                result[modifier.slot] = analysis
+                store(modifier.slot, analysis)
         else:
             groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for row in rows:
@@ -321,14 +330,14 @@ def _modifier_analysis(
                 len(rows) < 4 or len(papers) < MIN_INDEPENDENT_PAPERS
                 or len(groups) < 2 or any(len(group) < 2 for group in groups.values())
             ):
-                result[modifier.slot] = {
+                store(modifier.slot, {
                     "kind": modifier.kind,
                     "status": "INSUFFICIENT_SAMPLE_FOR_LAYER2",
                     "n_usable_records": len(rows),
                     "n_independent_papers": len(papers),
                     "q_between": None,
                     "groups": {},
-                }
+                })
                 continue
             group_stats = {}
             total_weight = sum(row["weight"] for row in rows)
@@ -343,14 +352,14 @@ def _modifier_analysis(
                     "weighted_mean_delta_y": mean,
                     "n_independent_papers": len({row["paper"] for row in members}),
                 }
-            result[modifier.slot] = {
+            store(modifier.slot, {
                 "kind": modifier.kind,
                 "status": "OK",
                 "q_between": q_between,
                 "groups": group_stats,
                 "n_usable_records": len(rows),
                 "n_independent_papers": len(papers),
-            }
+            })
     return result
 
 

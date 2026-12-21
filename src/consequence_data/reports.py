@@ -13,9 +13,10 @@ from .contrast import ContrastPair
 from .pipeline import Admission, RunResult
 
 BASE_COLUMNS = [
-    "record_type", "bundle", "figure_id", "panel_key", "panel_contrast_group_id", "panel_id", "series_a", "series_b", "grade", "route",
+    "record_type", "bundle", "panel_id", "series_a", "series_b", "grade", "route",
     "classification", "condition_differences", "one_sided_conditions", "overlap_points",
     "overlap_ratio", "mean_abs_delta", "max_abs_delta", "codes", "reasons",
+    "figure_id", "panel_key", "panel_contrast_group_id",
 ]
 OUTCOME_FIELDS = ("value", "dispersion", "n_points_used", "is_right_censored", "status", "diagnostics")
 
@@ -34,18 +35,20 @@ def _outcome_columns(result: RunResult) -> list[str]:
 
 def _series_row(admission: Admission, outcome_columns: list[str]) -> list[str]:
     return [
-        "SERIES", admission.bundle, admission.figure_id or "", admission.panel_key, admission.panel_contrast_group_id or "", admission.panel_id, admission.series_id, "",
-        admission.grade.value, admission.route, "", "", "", "", "", "", "",
-        ";".join(admission.codes()), "",
+        "SERIES", admission.bundle, admission.panel_id, admission.series_id, "",
+        admission.grade.value, admission.route, "", "", "", "", "", "", "", 
+        ";".join(admission.codes()), "", admission.figure_id or "", admission.panel_key,
+        admission.panel_contrast_group_id or "",
     ] + [""] * len(outcome_columns)
 
 
 def _contrast_row(pair: ContrastPair, outcome_columns: list[str]) -> list[str]:
     return [
-        "CONTRAST", pair.bundle, pair.figure_id or "", pair.panel_key or "", pair.panel_contrast_group_id or "", pair.panel_id, pair.series_a, pair.series_b, "", "",
+        "CONTRAST", pair.bundle, pair.panel_id, pair.series_a, pair.series_b, "", "",
         pair.classification, "|".join(pair.condition_differences), "|".join(pair.one_sided_conditions),
         str(pair.overlap_points), _fmt(pair.overlap_ratio), _fmt(pair.mean_abs_delta),
         _fmt(pair.max_abs_delta), "", "|".join(pair.reasons),
+        pair.figure_id or "", pair.panel_key or "", pair.panel_contrast_group_id or "",
     ] + [""] * len(outcome_columns)
 
 
@@ -73,7 +76,7 @@ def write_outcomes_csv(result: RunResult, path: Path) -> None:
             json.dumps(value.diagnostics, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
         ]
     rows.extend(_contrast_row(item, outcome_columns) for item in result.contrasts)
-    rows.sort(key=lambda row: (row[1], row[2], row[3], row[0], row[6], row[7]))
+    rows.sort(key=lambda row: (row[1], row[2], row[16], row[0], row[3], row[4]))
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(BASE_COLUMNS + outcome_columns)

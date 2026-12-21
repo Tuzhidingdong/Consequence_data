@@ -144,6 +144,14 @@ class Profile(ProfileModel):
                 result[canonical] = value
         return result
 
+    def aliases_for_slot(self, slot: str) -> list[str]:
+        """Return legacy names that resolve to the supplied canonical slot."""
+        canonical = self.canonical_slot(slot)
+        return sorted(
+            name for name, target in self.slot_aliases.items()
+            if self.canonical_slot(target) == canonical
+        )
+
 
 def load_profile(path: str | Path) -> Profile:
     """Load and validate a profile YAML document."""

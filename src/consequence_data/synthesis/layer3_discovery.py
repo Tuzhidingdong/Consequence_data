@@ -462,17 +462,18 @@ def _build_nodes(
     kinds["intervention_category"] = "categorical"
     modifier_slots = {modifier.slot for modifier in profile.effect_modifiers}
     for modifier in profile.effect_modifiers:
-        raw[modifier.slot] = []
-        kinds[modifier.slot] = modifier.kind
-    shared_slots = [slot for slot in profile.synthesis.core_confounder_slots if slot not in modifier_slots]
+        slot = profile.canonical_slot(modifier.slot)
+        raw[slot] = []
+        kinds[slot] = modifier.kind
     for slot in shared_slots:
         raw[slot] = []
     for record in records:
         raw["intervention_category"].append(record.intervention_category)
         for modifier in profile.effect_modifiers:
-            entry = record.effect_modifier_values.get(modifier.slot, {})
+            slot = profile.canonical_slot(modifier.slot)
+            entry = record.effect_modifier_values.get(slot, {})
             value = entry.get("value") if entry.get("status") == "REPORTED" else None
-            raw[modifier.slot].append(value)
+            raw[slot].append(value)
         shared_values = {
             slot: value for slot, status, value, _unit, _level in record.shared_controls
             if status == "REPORTED"
@@ -482,6 +483,25 @@ def _build_nodes(
     for slot in shared_slots:
         known = [value for value in raw[slot] if value is not None]
         kinds[slot] = "continuous" if known and all(_finite(value) is not None for value in known) else "categorical"
+    # If a legacy alias still carries categorical labels for a canonical
+    # continuous slot, retain those labels only when no numeric canonical
+    # observations exist. This keeps old bundles useful without coercing labels
+    # into fabricated numeric concentrations.
+    for modifier in profile.effect_modifiers:
+        slot = profile.canonical_slot(modifier.slot)
+        if modifier.kind != "continuous" or any(_finite(value) is not None for value in raw[slot]):
+            continue
+        aliases = profile.aliases_for_slot(slot)
+        for alias in aliases:
+            legacy_values = [
+                entry.get("value") if entry.get("status") == "REPORTED" else None
+                for record in records
+                for entry in [record.effect_modifier_values.get(alias, {})]
+            ]
+            if any(value is not None for value in legacy_values):
+                raw[slot] = legacy_values
+                kinds[slot] = "categorical"
+                break
     for metric in sorted({metric for record in records for metric in record.outcome_deltas}):
         key = "outcome:" + metric
         raw[key] = [_delta(record, metric) for record in records]
