@@ -433,7 +433,7 @@ def build_within_panel_contrasts(
     outcomes_by_series: dict[str, dict[str, OutcomeResult]],
     *,
     allowed_ids: set[str] | None = None,
-    *, panel_key: str | None = None,
+    panel_key: str | None = None,
 ) -> list[WithinPanelContrastRecord]:
     """Build signed contrast records from admitted series in one panel."""
     series = sorted(
