@@ -20,6 +20,7 @@ from .gates.calibration import ROUTE_XY
 from .ingestion import LoadedCorpus, PruneStats, load_bundle
 from .io_utils import atomic_write_text
 from .operators import OutcomeResult, calculate_outcomes
+from .normalization import normalize_bundle_conditions
 from .schema import Bundle, Panel
 
 
@@ -73,6 +74,8 @@ class RunResult:
     reused_outputs: bool = False
     cached_summary: dict[str, Any] | None = None
     reused_output_artifacts: dict[str, dict[str, Any]] | None = None
+    dangling_series_references: tuple[dict[str, Any], ...] = ()
+    contrast_diagnostics: dict[str, int] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         if self.cached_summary is not None:
@@ -88,6 +91,8 @@ class RunResult:
             "points": self.points_processed,
             "outcome_values": len(self.outcomes),
             "within_panel_records": len(self.within_panel_contrasts),
+            "dangling_series_references": len(self.dangling_series_references),
+            "contrast_diagnostics": dict(self.contrast_diagnostics),
             "input_bytes": self.corpus.total_bytes,
             "duration_s": round(self.duration_s, 3),
             "grades": dict(self.grade_counts),
@@ -134,8 +139,9 @@ def _record_missing_reference(
     panel_key: str,
     series_id: str,
     reason: str,
+    dangling_series_references: list[dict[str, Any]],
 ) -> None:
-    """Record a fail-closed panel/series reference instead of raising."""
+    """Attach findings to real series; keep absent references outside SERIES rows."""
     finding = Finding(
         gate="PanelReferenceAudit",
         level=0,
@@ -157,25 +163,20 @@ def _record_missing_reference(
             else AdmissionGrade.NEEDS_REVIEW
         )
         admissions[position] = replace(admission, grade=grade, findings=findings)
-    if matched:
-        return
-    admissions.append(
-        Admission(
-            bundle=source,
-            panel_id=panel.panel_id,
-            series_id=series_id,
-            grade=AdmissionGrade.NEEDS_REVIEW,
-            route="GEOMETRY_ONLY",
-            n_points=0,
-            x_points=0,
-            y_points=0,
-            paired_points=0,
-            findings=(finding,),
-            figure_id=panel.figure_id,
-            panel_contrast_group_id=panel.panel_contrast_group_id,
-            panel_key=panel_key,
-        )
-    )
+    if not matched:
+        reference = {
+            "bundle": source,
+            "figure_id": panel.figure_id,
+            "panel_id": panel.panel_id,
+            "panel_key": panel_key,
+            "panel_contrast_group_id": panel.panel_contrast_group_id,
+            "series_id": series_id,
+            "code": "MISSING_REFERENCED_SERIES",
+            "reason": reason,
+        }
+        if reference not in dangling_series_references:
+            dangling_series_references.append(reference)
+
 
 def _admissions_for_bundle(
     bundle: Bundle,
@@ -254,7 +255,13 @@ def _bundle_summary(bundle: Bundle) -> Bundle:
 
 def _process_bundle(
     bundle: Bundle, source: str, profile: Profile, index: BundleIndex
-) -> tuple[list[Admission], list[ContrastPair], list[OutcomeEntry], list[WithinPanelContrastRecord]]:
+) -> tuple[
+    list[Admission], list[ContrastPair], list[OutcomeEntry],
+    list[WithinPanelContrastRecord], list[dict[str, Any]], dict[str, int],
+]:
+    normalize_bundle_conditions(bundle, profile)
+    dangling_series_references: list[dict[str, Any]] = []
+    contrast_diagnostics: Counter[str] = Counter()
     panel_keys = _panel_key_map(bundle.panels)
     admissions = _admissions_for_bundle(bundle, source, profile, index, panel_keys)
     if bundle.paper_id is not None:
@@ -272,6 +279,7 @@ def _process_bundle(
             _record_missing_reference(
                 admissions, source, panel, panel_keys[index], series_id,
                 "series is quarantined by upstream bounds validation",
+                dangling_series_references,
             )
 
     eligible: dict[str, set[str]] = defaultdict(set)
@@ -296,6 +304,7 @@ def _process_bundle(
                 _record_missing_reference(
                     admissions, source, panel, panel_key, series_id,
                     "series reference is missing or ambiguous in the current panel",
+                    dangling_series_references,
                 )
                 continue
             series = series_by_id.get(series_id)
@@ -303,6 +312,7 @@ def _process_bundle(
                 _record_missing_reference(
                     admissions, source, panel, panel_key, series_id,
                     "series reference does not exist in the current panel",
+                    dangling_series_references,
                 )
                 continue
             paired = series.curve.paired()
@@ -335,7 +345,8 @@ def _process_bundle(
         if not allowed:
             continue
         contrasts.extend(compare_panel(
-            source, panel, profile, allowed_ids=allowed, panel_key=panel_key
+            source, panel, profile, allowed_ids=allowed, panel_key=panel_key,
+            diagnostics=contrast_diagnostics,
         ))
         signed_records.extend(
             build_within_panel_contrasts(
@@ -347,7 +358,10 @@ def _process_bundle(
     contrasts.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key or "", item.panel_id, item.series_a, item.series_b))
     outcome_entries.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key, item.panel_id, item.series_id, item.metric))
     signed_records.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key or "", item.panel_id, item.series_a, item.series_b))
-    return admissions, contrasts, outcome_entries, signed_records
+    return (
+        admissions, contrasts, outcome_entries, signed_records,
+        dangling_series_references, dict(contrast_diagnostics),
+    )
 
 
 def _cache_bundle_result(
@@ -358,12 +372,15 @@ def _cache_bundle_result(
     series_ids: list[str],
     profile_sha: str,
     stats: PruneStats,
-    processed: tuple[list[Admission], list[ContrastPair], list[OutcomeEntry], list[WithinPanelContrastRecord]],
+    processed: tuple[
+        list[Admission], list[ContrastPair], list[OutcomeEntry],
+        list[WithinPanelContrastRecord], list[dict[str, Any]], dict[str, int],
+    ],
     source_sha256: str | None = None,
 ) -> dict[str, Any]:
-    admissions, contrasts, outcomes, signed = processed
+    admissions, contrasts, outcomes, signed, dangling_refs, contrast_diagnostics = processed
     payload = {
-        "schema_version": 2,
+        "schema_version": 3,
         "source": source,
         "sha256": source_sha256 or _sha256_file(path),
         "profile_sha256": profile_sha,
@@ -386,6 +403,8 @@ def _cache_bundle_result(
             "point_count": point_count,
         },
         "prune_stats": stats.as_dict(),
+        "dangling_series_references": dangling_refs,
+        "contrast_diagnostics": contrast_diagnostics,
         "admissions": [
             {
                 "bundle": item.bundle, "panel_id": item.panel_id, "series_id": item.series_id,
@@ -462,7 +481,8 @@ def _cache_bundle_result(
 
 def _restore_cache(payload: dict[str, Any]) -> tuple[
     Bundle, list[Admission], list[ContrastPair], list[OutcomeEntry],
-    list[WithinPanelContrastRecord], PruneStats, int
+    list[WithinPanelContrastRecord], PruneStats, int,
+    list[dict[str, Any]], dict[str, int],
 ]:
     bundle_data = payload["bundle"]
     panel_rows = bundle_data.get("panels")
@@ -556,7 +576,12 @@ def _restore_cache(payload: dict[str, Any]) -> tuple[
         dropped_occurrences=dict(prune.get("dropped_occurrences", {})),
         dropped_chars=int(prune.get("dropped_string_chars", 0)),
     )
-    return bundle, admissions, contrasts, outcomes, signed, stats, int(bundle_data.get("point_count", 0))
+    return (
+        bundle, admissions, contrasts, outcomes, signed, stats,
+        int(bundle_data.get("point_count", 0)),
+        list(payload.get("dangling_series_references", [])),
+        {str(key): int(value) for key, value in payload.get("contrast_diagnostics", {}).items()},
+    )
 
 
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
@@ -811,6 +836,7 @@ def run(
         else:
             stats = PruneStats()
             bundle = load_bundle(path, stats=stats, include_points=False)
+            normalize_bundle_conditions(bundle, profile)
             partial = build_index([bundle])
             local_fanout = Counter(partial.fanout)
             series_id_occurrences = [
@@ -838,6 +864,8 @@ def run(
     contrasts: list[ContrastPair] = []
     outcomes: list[OutcomeEntry] = []
     signed_records: list[WithinPanelContrastRecord] = []
+    dangling_series_references: list[dict[str, Any]] = []
+    contrast_diagnostics: Counter[str] = Counter()
     all_prune_stats = PruneStats()
     points_processed = 0
 
@@ -873,7 +901,7 @@ def run(
                 and previous_profile_sha == profile_sha
                 and old_entry.get("sha256") == item["sha256"]
                 and not (set(item["series_ids"]) & changed_duplicate_ids)
-                and cached_payload.get("schema_version") == 2
+                and cached_payload.get("schema_version") == 3
                 and cached_payload.get("sha256") == item["sha256"]
                 and cached_payload.get("profile_sha256") == profile_sha
                 and cached_payload.get("series_ids") == item["series_ids"]
@@ -882,13 +910,17 @@ def run(
                 (
                     bundle_summary, local_admissions, local_contrasts, local_outcomes,
                     local_signed, local_stats, point_count,
+                    local_dangling_refs, local_contrast_diagnostics,
                 ) = _restore_cache(cached_payload)
             else:
                 local_stats = PruneStats()
                 full_bundle = load_bundle(path, stats=local_stats)
                 point_count = full_bundle.point_count
                 processed = _process_bundle(full_bundle, source, profile, global_index)
-                local_admissions, local_contrasts, local_outcomes, local_signed = processed
+                (
+                    local_admissions, local_contrasts, local_outcomes, local_signed,
+                    local_dangling_refs, local_contrast_diagnostics,
+                ) = processed
                 cached_payload = _cache_bundle_result(
                     path, source, full_bundle, point_count, item["series_ids"],
                     profile_sha, local_stats, processed, source_sha256=item["sha256"],
@@ -903,6 +935,8 @@ def run(
             contrasts.extend(local_contrasts)
             outcomes.extend(local_outcomes)
             signed_records.extend(local_signed)
+            dangling_series_references.extend(local_dangling_refs)
+            contrast_diagnostics.update(local_contrast_diagnostics)
             all_prune_stats.merge(local_stats)
             points_processed += point_count
             cache_lines.append(json.dumps(
@@ -919,7 +953,10 @@ def run(
                 "fanout": item["fanout"],
                 "processed_from_cache": can_reuse,
             }
-            del local_admissions, local_contrasts, local_outcomes, local_signed, local_stats
+            del (
+                local_admissions, local_contrasts, local_outcomes, local_signed,
+                local_dangling_refs, local_contrast_diagnostics, local_stats,
+            )
 
         if chunk_cache_path is not None:
             atomic_write_text(chunk_cache_path, "\n".join(cache_lines) + "\n")
@@ -958,6 +995,7 @@ def run(
     signed_records.sort(key=lambda item: (item.bundle, item.figure_id or "", item.panel_key or "", item.panel_id, item.series_a, item.series_b))
     duration = time.perf_counter() - started
     gate_counts = Counter(finding.code for admission in admissions for finding in admission.findings)
+    gate_counts["MISSING_REFERENCED_SERIES"] += len(dangling_series_references)
     grade_counts = Counter(admission.grade.value for admission in admissions)
     route_counts = Counter(admission.route for admission in admissions)
     contrast_counts = Counter(item.classification for item in contrasts)
@@ -981,6 +1019,8 @@ def run(
         grade_counts=dict(sorted(grade_counts.items())),
         route_counts=dict(sorted(route_counts.items())),
         contrast_counts=dict(sorted(contrast_counts.items())),
+        dangling_series_references=tuple(dangling_series_references),
+        contrast_diagnostics=dict(sorted(contrast_diagnostics.items())),
     )
     if manifest_path is not None and manifest_path.is_file():
         try:

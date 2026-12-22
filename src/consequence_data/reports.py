@@ -52,6 +52,16 @@ def _contrast_row(pair: ContrastPair, outcome_columns: list[str]) -> list[str]:
     ] + [""] * len(outcome_columns)
 
 
+def _dangling_reference_row(reference: dict[str, Any], outcome_columns: list[str]) -> list[str]:
+    return [
+        "DANGLING_REFERENCE", reference.get("bundle", ""), reference.get("panel_id", ""),
+        reference.get("series_id", ""), "", "", "", "", "", "", "", "", "", "",
+        reference.get("code", "MISSING_REFERENCED_SERIES"), reference.get("reason", ""),
+        reference.get("figure_id") or "", reference.get("panel_key") or "",
+        reference.get("panel_contrast_group_id") or "",
+    ] + [""] * len(outcome_columns)
+
+
 def write_outcomes_csv(result: RunResult, path: Path) -> None:
     outcome_columns = _outcome_columns(result)
     rows: list[list[str]] = []
@@ -76,6 +86,10 @@ def write_outcomes_csv(result: RunResult, path: Path) -> None:
             json.dumps(value.diagnostics, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
         ]
     rows.extend(_contrast_row(item, outcome_columns) for item in result.contrasts)
+    rows.extend(
+        _dangling_reference_row(item, outcome_columns)
+        for item in result.dangling_series_references
+    )
     rows.sort(key=lambda row: (row[1], row[2], row[16], row[0], row[3], row[4]))
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, lineterminator="\n")
@@ -138,6 +152,7 @@ def write_audit_report(result: RunResult, path: Path) -> None:
         f"- Bundles: {len(result.bundles)}",
         f"- Panels: {sum(bundle.panel_count for bundle in result.bundles)}",
         f"- Series: {len(result.admissions)}",
+        f"- Dangling series references: {len(result.dangling_series_references)}",
         f"- Points: {result.points_processed}",
         f"- Outcome values: {len(result.outcomes)}",
         f"- Signed within-panel records: {len(result.within_panel_contrasts)}",
@@ -177,7 +192,31 @@ def write_audit_report(result: RunResult, path: Path) -> None:
             )
     else:
         lines.append("No upstream condition conflicts were encountered.")
-    lines.extend(["", "## Descriptive pair classes", "", "| Class | Count |", "|---|---:|"])
+    lines.extend(["", "## Dangling series references", ""])
+    if result.dangling_series_references:
+        lines.extend([
+            "| Bundle | Figure | Panel key | Panel ID | Series ID | Reason |",
+            "|---|---|---|---|---|---|",
+        ])
+        for reference in sorted(
+            result.dangling_series_references,
+            key=lambda item: (item.get("bundle", ""), item.get("panel_key", ""), item.get("series_id", "")),
+        ):
+            reason = str(reference.get("reason", "")).replace("|", "\\|")
+            lines.append(
+                f"| {reference.get('bundle', '')} | {reference.get('figure_id') or ''} | "
+                f"{reference.get('panel_key') or ''} | {reference.get('panel_id', '')} | "
+                f"{reference.get('series_id', '')} | {reason} |"
+            )
+    else:
+        lines.append("None.")
+
+    lines.extend([
+        "", "## Contrast diagnostics", "",
+        "| Diagnostic | Count |", "|---|---:|",
+        f"| SAME_PARENT_FRAGMENT_EXCLUDED | {result.contrast_diagnostics.get('SAME_PARENT_FRAGMENT_EXCLUDED', 0)} |",
+        "", "## Descriptive pair classes", "", "| Class | Count |", "|---|---:|",
+    ])
     for code, count in sorted(result.contrast_counts.items()):
         lines.append(f"| {code} | {count} |")
     lines.extend([
