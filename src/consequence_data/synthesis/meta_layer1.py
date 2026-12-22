@@ -81,7 +81,7 @@ def _cluster_summary(
 
 
 def _survival_summary(records: list[WithinPanelContrastRecord], metric: str) -> dict[str, Any]:
-    wins = losses = indeterminate = exact_ties = 0
+    wins = losses = indeterminate = exact_ties = never_threshold_unobserved = 0
     exact_win = exact_loss = 0
     for record in records:
         relation = record.survival_relations.get(metric)
@@ -93,6 +93,8 @@ def _survival_summary(records: list[WithinPanelContrastRecord], metric: str) -> 
             losses += 1
         elif relation == "BOTH_CENSORED_INDETERMINATE":
             indeterminate += 1
+        elif relation == "NEVER_THRESHOLD_UNOBSERVED":
+            never_threshold_unobserved += 1
         elif relation == "UNCENSORED_EXACT" and delta is not None:
             if delta > 0:
                 wins += 1
@@ -107,6 +109,7 @@ def _survival_summary(records: list[WithinPanelContrastRecord], metric: str) -> 
         "treatment_wins": wins,
         "control_wins": losses,
         "indeterminate_both_censored": indeterminate,
+        "never_threshold_unobserved": never_threshold_unobserved,
         "exact_ties": exact_ties,
         "win_ratio": ratio,
         "win_ratio_label": "INF" if wins > 0 and losses == 0 else ("UNDEFINED" if wins == 0 and losses == 0 else "FINITE"),
@@ -242,7 +245,8 @@ def write_layer1_report(report: dict[str, Any], markdown_path: str | Path, json_
                 lines.append(
                     f"- Right-censored Win-Ratio: {survival['win_ratio_label']} "
                     f"(treatment wins {survival['treatment_wins']}, control wins {survival['control_wins']}, "
-                    f"both censored {survival['indeterminate_both_censored']})"
+                    f"both censored {survival['indeterminate_both_censored']}, "
+                    f"never reached threshold {survival['never_threshold_unobserved']})"
                 )
             lines.append("")
         lines.extend(["### Confounder coverage", "", "| Slot | REPORTED | EXPLICIT_ABSENT | NOT_REPORTED | SUSPECT_OVERBINDING |", "|---|---:|---:|---:|---:|"])

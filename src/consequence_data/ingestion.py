@@ -258,10 +258,12 @@ def _as_series(raw: Any) -> Series | None:
         (item.get("x_unit") for item in raw_points if isinstance(item, dict) and item.get("x_unit")),
         None,
     )
-    y_unit = next(
-        (item.get("y_unit") for item in raw_points if isinstance(item, dict) and item.get("y_unit")),
-        None,
-    )
+    y_unit = raw.get("y_unit")
+    if not isinstance(y_unit, str) or not y_unit.strip():
+        y_unit = next(
+            (item.get("y_unit") for item in raw_points if isinstance(item, dict) and item.get("y_unit")),
+            None,
+        )
     return Series(
         series_id=str(raw.get("series_id") or ""),
         technique=data_object.get("technique"),

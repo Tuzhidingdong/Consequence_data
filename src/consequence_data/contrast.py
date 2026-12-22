@@ -259,8 +259,19 @@ def compare_panel(
     return [pair for pair in results if pair is not None]
 
 
-def _label(series: Series) -> str:
-    return (series.object_name or series.series_label or "").strip()
+def _label(series: Series, profile: Profile) -> str:
+    for value in (series.object_name, series.series_label):
+        if value and not profile.is_non_identity_label(value):
+            return value.strip()
+    return ""
+
+
+def _has_non_identity_label(series: Series, profile: Profile) -> bool:
+    return any(
+        profile.is_non_identity_label(value)
+        for value in (series.object_name, series.series_label)
+        if value
+    )
 
 
 def _tokens(value: str) -> list[tuple[str, int, int]]:
@@ -317,21 +328,26 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
     if absent_right and not absent_left:
         return RoleResolution(right, left, "CONTROL_EXPLICIT_ABSENT", absent_right[0])
 
-    label_left, label_right = _label(left), _label(right)
-    delta = _subset_delta(label_left, label_right)
-    if delta:
-        return RoleResolution(left, right, "CONTROL_SUBSET_BASELINE", delta)
-    delta = _subset_delta(label_right, label_left)
-    if delta:
-        return RoleResolution(right, left, "CONTROL_SUBSET_BASELINE", delta)
+    has_invalid_identity = (
+        _has_non_identity_label(left, profile)
+        or _has_non_identity_label(right, profile)
+    )
+    if not has_invalid_identity:
+        label_left, label_right = _label(left, profile), _label(right, profile)
+        delta = _subset_delta(label_left, label_right)
+        if delta:
+            return RoleResolution(left, right, "CONTROL_SUBSET_BASELINE", delta)
+        delta = _subset_delta(label_right, label_left)
+        if delta:
+            return RoleResolution(right, left, "CONTROL_SUBSET_BASELINE", delta)
 
-    baseline_pattern = profile.normalization.baseline_regex
-    matches_left = bool(label_left and re.search(baseline_pattern, label_left, flags=re.IGNORECASE))
-    matches_right = bool(label_right and re.search(baseline_pattern, label_right, flags=re.IGNORECASE))
-    if matches_left != matches_right:
-        if matches_left:
-            return RoleResolution(left, right, "CONTROL_REGEX_MATCHED", label_right or None)
-        return RoleResolution(right, left, "CONTROL_REGEX_MATCHED", label_left or None)
+        baseline_pattern = profile.normalization.baseline_regex
+        matches_left = bool(label_left and re.search(baseline_pattern, label_left, flags=re.IGNORECASE))
+        matches_right = bool(label_right and re.search(baseline_pattern, label_right, flags=re.IGNORECASE))
+        if matches_left != matches_right:
+            if matches_left:
+                return RoleResolution(left, right, "CONTROL_REGEX_MATCHED", label_right or None)
+            return RoleResolution(right, left, "CONTROL_REGEX_MATCHED", label_left or None)
 
     gradient_candidates: list[tuple[str, float, float, str]] = []
     for slot in sorted(set(left_slots) & set(right_slots)):
@@ -505,9 +521,25 @@ def build_within_panel_contrasts(
                 treatment_results = outcomes_by_series.get(roles.treatment.series_id, {})
                 for metric in sorted(set(control_results) & set(treatment_results)):
                     control, treatment = control_results[metric], treatment_results[metric]
+                    metric_spec = profile.outcomes.get(metric)
+                    is_threshold_metric = (
+                        metric_spec is not None
+                        and metric_spec.operator == "threshold_survival_x"
+                    )
+                    never_threshold = next(
+                        (
+                            item for item in (control, treatment)
+                            if is_threshold_metric
+                            and item.value is None
+                            and item.status in {"NEVER_ABOVE_THRESHOLD", "NEVER_BELOW_THRESHOLD"}
+                        ),
+                        None,
+                    )
                     value = None
                     status = "OUTCOME_UNAVAILABLE"
-                    if control.value is not None and treatment.value is not None:
+                    if never_threshold is not None:
+                        status = never_threshold.status
+                    elif control.value is not None and treatment.value is not None:
                         value, status = float(treatment.value - control.value), "OK"
                     elif treatment.value is None:
                         status = treatment.status
@@ -525,19 +557,19 @@ def build_within_panel_contrasts(
                         "control_right_censored": control.is_right_censored,
                         "treatment_right_censored": treatment.is_right_censored,
                     }
-                    metric_spec = profile.outcomes.get(metric)
-                    if metric_spec is not None and metric_spec.operator == "threshold_survival_x":
-                        if treatment.is_right_censored and control.is_right_censored:
-                            relation = "BOTH_CENSORED_INDETERMINATE"
+                    if is_threshold_metric:
+                        if never_threshold is not None:
+                            survival[metric] = "NEVER_THRESHOLD_UNOBSERVED"
+                        elif treatment.is_right_censored and control.is_right_censored:
+                            survival[metric] = "BOTH_CENSORED_INDETERMINATE"
                         elif treatment.is_right_censored:
-                            relation = "TREATMENT_DOMINATES_LOWER_BOUND"
+                            survival[metric] = "TREATMENT_DOMINATES_LOWER_BOUND"
                         elif control.is_right_censored:
-                            relation = "CONTROL_DOMINATES_LOWER_BOUND"
+                            survival[metric] = "CONTROL_DOMINATES_LOWER_BOUND"
                         else:
-                            relation = "UNCENSORED_EXACT"
-                        survival[metric] = relation
+                            survival[metric] = "UNCENSORED_EXACT"
 
-            raw_label = _label(roles.treatment) if roles.treatment is not None else roles.intervention_delta_raw or ""
+            raw_label = _label(roles.treatment, profile) if roles.treatment is not None else roles.intervention_delta_raw or ""
             normalized = normalize_label(raw_label, profile) if raw_label else None
             category = normalized.intervention_category if normalized else None
             if category is None and roles.control_basis == "DOSE_RESPONSE_GROUP":

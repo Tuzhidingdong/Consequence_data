@@ -140,15 +140,26 @@ def threshold_survival_x(
         raise ValueError("consecutive_k must be >= 1")
     if direction not in {"below", "above"}:
         raise ValueError("direction must be 'below' or 'above'")
+    healthy = ya >= threshold_y if direction == "below" else ya <= threshold_y
+    if not bool(np.any(healthy)):
+        status = "NEVER_ABOVE_THRESHOLD" if direction == "below" else "NEVER_BELOW_THRESHOLD"
+        return _empty(status, {
+            "threshold_y": float(threshold_y),
+            "direction": direction,
+            "consecutive_k": int(consecutive_k),
+            "first_x": float(xa[0]),
+            "last_x": float(xa[-1]),
+        })
     crossed = ya < threshold_y if direction == "below" else ya > threshold_y
+    first_healthy = int(np.flatnonzero(healthy)[0])
     event_at = None
-    for start in range(0, max(0, crossed.size - consecutive_k + 1)):
+    for start in range(first_healthy + 1, crossed.size - consecutive_k + 1):
         if bool(np.all(crossed[start: start + consecutive_k])):
             event_at = start
             break
     if event_at is None:
-        return OutcomeResult(float(xa[-1]), None, int(xa.size), True, "RIGHT_CENSORED", {"threshold_y": float(threshold_y), "direction": direction, "consecutive_k": int(consecutive_k), "last_x": float(xa[-1])})
-    return OutcomeResult(float(xa[event_at]), None, int(event_at + consecutive_k), False, "EVENT_OBSERVED", {"threshold_y": float(threshold_y), "direction": direction, "consecutive_k": int(consecutive_k)})
+        return OutcomeResult(float(xa[-1]), None, int(xa.size), True, "RIGHT_CENSORED", {"threshold_y": float(threshold_y), "direction": direction, "consecutive_k": int(consecutive_k), "last_x": float(xa[-1]), "first_healthy_x": float(xa[first_healthy])})
+    return OutcomeResult(float(xa[event_at]), None, int(event_at + consecutive_k), False, "EVENT_OBSERVED", {"threshold_y": float(threshold_y), "direction": direction, "consecutive_k": int(consecutive_k), "first_healthy_x": float(xa[first_healthy])})
 
 
 def residual_mad(

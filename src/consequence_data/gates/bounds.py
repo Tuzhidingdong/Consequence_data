@@ -5,6 +5,10 @@ from __future__ import annotations
 from .base import BundleIndex, Finding, GateOutcome, SeriesContext, Severity
 
 
+def _unit_key(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
 def _severity(value: str, default: Severity = Severity.FLAG) -> Severity:
     try:
         return Severity(value)
@@ -19,6 +23,30 @@ class ProfilePhysicalBoundsGate:
     def evaluate(self, context: SeriesContext, index: BundleIndex) -> GateOutcome:
         series = context.series
         profile = context.profile
+        observed_unit_values = [
+            unit
+            for unit in [series.y_unit, *(point.y_unit for point in series.curve.points)]
+            if isinstance(unit, str) and unit.strip()
+        ]
+        allowed_units = {
+            _unit_key(unit)
+            for unit in profile.axes.y.allowed_y_units
+            if unit.strip()
+        }
+        incompatible_units = sorted(
+            {unit.strip() for unit in observed_unit_values if allowed_units and _unit_key(unit) not in allowed_units},
+            key=lambda value: (value.casefold(), value),
+        )
+        if incompatible_units:
+            return GateOutcome((Finding(
+                self.name,
+                self.level,
+                Severity.REJECT,
+                "INCOMPATIBLE_Y_UNIT_NON_TARGET_PANEL",
+                f"observed y_unit(s)={incompatible_units} are not in the profile allowlist "
+                f"{sorted(profile.axes.y.allowed_y_units)}",
+            ),))
+
         points = [point for point in series.curve.points if point.y is not None]
         y_values = [point.y for point in points]
         threshold = max(1, profile.series_min_points)
@@ -26,7 +54,7 @@ class ProfilePhysicalBoundsGate:
             return GateOutcome(())
 
         units_by_point = [
-            point.y_unit or series.y_unit
+            series.y_unit or point.y_unit
             for point in points
         ]
         observed_units = sorted({unit or "UNSPECIFIED" for unit in units_by_point})

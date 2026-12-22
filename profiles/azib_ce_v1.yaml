@@ -9,6 +9,12 @@ series_min_points: 2
 identity:
   placeholder_tokens: [unassigned, unknown, placeholder, marker-overlap, auto_chromatic, auto-chromatic]
 
+non_identity_label_patterns:
+  - '(?i)\bave(?:rage)?\.?\s*(?:ce\s*)?[:=]\s*\d+(?:\.\d+)?\s*%'
+  - '(?i)\b\d+(?:\.\d+)?\s*a\s*g(?:\s*[-−]?\s*1)?\b'
+  - '(?i)\b\d+(?:\.\d+)?\s*m\s*a\s*cm(?:\s*[-−]?\s*2)\b'
+  - '(?i)\bvolt(?:s)?\b'
+
 bounds:
   default:
     min: -1000.0
@@ -16,6 +22,7 @@ bounds:
     severity: FLAG
   by_unit:
     "%": {min: -5.0, max: 105.0, severity: FLAG}
+    "percent": {min: -5.0, max: 105.0, severity: FLAG}
     "V": {min: -5.0, max: 5.0, severity: FLAG}
     "mAh": {min: 0.0, max: 1000.0, severity: FLAG}
     "°C": {min: -40.0, max: 150.0, severity: FLAG}
@@ -27,6 +34,7 @@ axes:
   y:
     default_physical_bounds: [0.0, 102.0]
     min_expected_y_max: 1.0
+    allowed_y_units: ["%", "percent"]
 
 overbinding:
   broad_scopes: [PAPER, FIGURE]

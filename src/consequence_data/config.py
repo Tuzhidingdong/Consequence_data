@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 import yaml
@@ -36,6 +37,7 @@ class AxisXPolicy(ProfileModel):
 class AxisYPolicy(ProfileModel):
     default_physical_bounds: tuple[float, float] | None = None
     min_expected_y_max: float | None = None
+    allowed_y_units: list[str] = Field(default_factory=list)
 
 
 class AxesPolicy(ProfileModel):
@@ -122,6 +124,7 @@ class Profile(ProfileModel):
     bundle_glob: str = "causal_ready_bundle.json"
     series_min_points: int = 2
     identity: IdentityPolicy = Field(default_factory=IdentityPolicy)
+    non_identity_label_patterns: list[str] = Field(default_factory=list)
     bounds: BoundsPolicy
     axes: AxesPolicy = Field(default_factory=AxesPolicy)
     overbinding: OverbindingPolicy = Field(default_factory=OverbindingPolicy)
@@ -142,6 +145,17 @@ class Profile(ProfileModel):
     llm_hypothesis_drafter_enabled: bool = False
     slot_aliases: dict[str, str] = Field(default_factory=dict)
     outputs: OutputPolicy = Field(default_factory=OutputPolicy)
+
+    def is_non_identity_label(self, value: str | None) -> bool:
+        """Return whether a label matches a profile-declared non-identity pattern."""
+        candidate = (value or "").strip()
+        return bool(
+            candidate
+            and any(
+                re.search(pattern, candidate, flags=re.IGNORECASE)
+                for pattern in self.non_identity_label_patterns
+            )
+        )
 
     def canonical_slot(self, slot: str) -> str:
         """Resolve one legacy slot name to its profile-canonical name."""

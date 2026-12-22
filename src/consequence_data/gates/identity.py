@@ -21,7 +21,23 @@ class PlaceholderIdentityGuard:
                 Finding(self.name, self.level, Severity.REVIEW, "DUPLICATE_SERIES_ID", "series_id occurs more than once in the corpus")
             )
 
-        tokens = [value for value in (series.object_name, series.series_label) if value]
+        raw_tokens = [value for value in (series.object_name, series.series_label) if value]
+        annotation_tokens = [
+            value for value in raw_tokens
+            if context.profile.is_non_identity_label(value)
+        ]
+        if annotation_tokens:
+            findings.append(Finding(
+                self.name,
+                self.level,
+                Severity.REJECT,
+                "NON_IDENTITY_ANNOTATION_LABEL",
+                "non-identity annotation label(s): " + ", ".join(sorted(annotation_tokens)),
+            ))
+        tokens = [
+            value for value in raw_tokens
+            if not context.profile.is_non_identity_label(value)
+        ]
         placeholders = [token.lower() for token in context.profile.identity.placeholder_tokens]
         hits = {
             token
@@ -44,9 +60,9 @@ class PlaceholderIdentityGuard:
             findings.append(
                 Finding(self.name, self.level, Severity.REJECT, "PLACEHOLDER_IDENTITY", "placeholder tokens in identity: " + ", ".join(sorted(hits)))
             )
-        elif series.object_name is None and series.series_label is None:
+        elif not tokens and not annotation_tokens:
             findings.append(
-                Finding(self.name, self.level, Severity.FLAG, "UNNAMED_IDENTITY", "object_name and series_label are both absent")
+                Finding(self.name, self.level, Severity.FLAG, "UNNAMED_IDENTITY", "object_name and series_label are both absent or unusable")
             )
         if not series.curve.points:
             findings.append(Finding(self.name, self.level, Severity.REJECT, "EMPTY_CURVE", "series has no points"))
