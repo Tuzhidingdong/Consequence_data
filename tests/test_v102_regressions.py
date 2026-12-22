@@ -71,7 +71,10 @@ def test_same_parent_branches_are_excluded_from_descriptive_and_signed_pairs(tmp
 
 def test_profile_slot_value_normalizers_are_ordered_and_keep_raw_values() -> None:
     profile = load_profile(AZIB_PROFILE)
-    raw_values = ("Zn//Cu", "Zn‖Cu", "Zn∥Cu")
+    raw_values = (
+        "Zn//Cu", "Zn‖Cu", "Zn∥Cu", "Zn||Cu",
+        "Zn // Cu", "Zn ‖ Cu", "Zn ∥ Cu", "Zn || Cu",
+    )
     items = [
         Series(
             series_id=f"series-{index}",
@@ -104,6 +107,7 @@ def test_profile_slot_value_normalizers_are_ordered_and_keep_raw_values() -> Non
 
 def test_marker_placeholders_and_short_xy_curves_are_rejected_without_outcomes(tmp_path: Path) -> None:
     profile = make_profile(
+        identity={"placeholder_tokens": ["placeholder", "unassigned", "marker-overlap"]},
         axes={"x": {"min_points": 5}},
         outcomes={
             "plateau_mean": {
@@ -127,6 +131,16 @@ def test_marker_placeholders_and_short_xy_curves_are_rejected_without_outcomes(t
                         object_name="series_01",
                     ),
                     make_series(
+                        "label-placeholder",
+                        [make_point(x=x, y=15 + x) for x in range(1, 6)],
+                        series_label="series_01",
+                    ),
+                    make_series(
+                        "overlap-placeholder",
+                        [make_point(x=x, y=17 + x) for x in range(1, 6)],
+                        series_label="marker-overlap-03",
+                    ),
+                    make_series(
                         "short-curve",
                         [make_point(x=x, y=20 + x) for x in range(1, 5)],
                         object_name="real sample",
@@ -139,8 +153,9 @@ def test_marker_placeholders_and_short_xy_curves_are_rejected_without_outcomes(t
     result = run(root, profile)
     admissions = {item.series_id: item for item in result.admissions}
 
-    assert admissions["marker:xxx"].grade is AdmissionGrade.REJECTED
-    assert "PLACEHOLDER_IDENTITY" in admissions["marker:xxx"].codes()
+    for series_id in ("marker:xxx", "label-placeholder", "overlap-placeholder"):
+        assert admissions[series_id].grade is AdmissionGrade.REJECTED
+        assert "PLACEHOLDER_IDENTITY" in admissions[series_id].codes()
     assert admissions["short-curve"].grade is AdmissionGrade.REJECTED
     assert "INSUFFICIENT_POINTS" in admissions["short-curve"].codes()
     assert not result.outcomes
