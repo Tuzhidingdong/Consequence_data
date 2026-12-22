@@ -21,6 +21,14 @@ class SingleAxisCalibrationRouting:
         x_count = sum(1 for point in points if point.x is not None)
         y_count = sum(1 for point in points if point.y is not None)
         paired = sum(1 for point in points if point.x is not None and point.y is not None)
+        min_points = context.profile.axes.x.min_points
+        if paired < min_points:
+            findings.append(
+                Finding(
+                    self.name, self.level, Severity.REJECT, "INSUFFICIENT_POINTS",
+                    f"{paired} valid XY point(s) below profile minimum {min_points}",
+                )
+            )
 
         if paired >= threshold:
             route = ROUTE_XY

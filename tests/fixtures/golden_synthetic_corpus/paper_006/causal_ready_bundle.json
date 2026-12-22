@@ -191,147 +191,147 @@
             "status": "AVAILABLE",
             "points": [
               {
-                "x": 0,
+                "x": 1,
                 "y": 99.32000000000001,
                 "pixel_x": 0,
                 "pixel_y": 0.6799999999999926,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 1,
+                "x": 2,
                 "y": 99.4,
                 "pixel_x": 10,
                 "pixel_y": 0.5999999999999943,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 2,
+                "x": 3,
                 "y": 110,
                 "pixel_x": 20,
                 "pixel_y": -10,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 3,
+                "x": 4,
                 "y": 99.32000000000001,
                 "pixel_x": 30,
                 "pixel_y": 0.6799999999999926,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 4,
+                "x": 5,
                 "y": 99.4,
                 "pixel_x": 40,
                 "pixel_y": 0.5999999999999943,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 5,
+                "x": 6,
                 "y": 99.48,
                 "pixel_x": 50,
                 "pixel_y": 0.519999999999996,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 6,
+                "x": 7,
                 "y": 99.32000000000001,
                 "pixel_x": 60,
                 "pixel_y": 0.6799999999999926,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 7,
+                "x": 8,
                 "y": 99.4,
                 "pixel_x": 70,
                 "pixel_y": 0.5999999999999943,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 8,
+                "x": 9,
                 "y": 99.48,
                 "pixel_x": 80,
                 "pixel_y": 0.519999999999996,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 9,
+                "x": 10,
                 "y": 99.32000000000001,
                 "pixel_x": 90,
                 "pixel_y": 0.6799999999999926,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 10,
+                "x": 11,
                 "y": 93.5,
                 "pixel_x": 100,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 11,
+                "x": 12,
                 "y": 93.5,
                 "pixel_x": 110,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 12,
+                "x": 13,
                 "y": 93.5,
                 "pixel_x": 120,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 13,
+                "x": 14,
                 "y": 93.5,
                 "pixel_x": 130,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 14,
+                "x": 15,
                 "y": 93.5,
                 "pixel_x": 140,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 15,
+                "x": 16,
                 "y": 93.5,
                 "pixel_x": 150,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 16,
+                "x": 17,
                 "y": 93.5,
                 "pixel_x": 160,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 17,
+                "x": 18,
                 "y": 93.5,
                 "pixel_x": 170,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 18,
+                "x": 19,
                 "y": 93.5,
                 "pixel_x": 180,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 19,
+                "x": 20,
                 "y": 93.5,
                 "pixel_x": 190,
                 "pixel_y": 6.5,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 20,
+                "x": 21,
                 "y": 93.5,
                 "pixel_x": 200,
                 "pixel_y": 6.5,
@@ -381,147 +381,147 @@
             "status": "AVAILABLE",
             "points": [
               {
-                "x": 0,
+                "x": 1,
                 "y": 99.72000000000001,
                 "pixel_x": 0,
                 "pixel_y": 0.2799999999999869,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 1,
+                "x": 2,
                 "y": 99.80000000000001,
                 "pixel_x": 10,
                 "pixel_y": 0.19999999999998863,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 2,
+                "x": 3,
                 "y": 99.88000000000001,
                 "pixel_x": 20,
                 "pixel_y": 0.11999999999999034,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 3,
+                "x": 4,
                 "y": 99.72000000000001,
                 "pixel_x": 30,
                 "pixel_y": 0.2799999999999869,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 4,
+                "x": 5,
                 "y": 99.80000000000001,
                 "pixel_x": 40,
                 "pixel_y": 0.19999999999998863,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 5,
+                "x": 6,
                 "y": 99.88000000000001,
                 "pixel_x": 50,
                 "pixel_y": 0.11999999999999034,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 6,
+                "x": 7,
                 "y": 99.72000000000001,
                 "pixel_x": 60,
                 "pixel_y": 0.2799999999999869,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 7,
+                "x": 8,
                 "y": 99.80000000000001,
                 "pixel_x": 70,
                 "pixel_y": 0.19999999999998863,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 8,
+                "x": 9,
                 "y": 99.88000000000001,
                 "pixel_x": 80,
                 "pixel_y": 0.11999999999999034,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 9,
+                "x": 10,
                 "y": 99.72000000000001,
                 "pixel_x": 90,
                 "pixel_y": 0.2799999999999869,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 10,
+                "x": 11,
                 "y": 99.80000000000001,
                 "pixel_x": 100,
                 "pixel_y": 0.19999999999998863,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 11,
+                "x": 12,
                 "y": 99.88000000000001,
                 "pixel_x": 110,
                 "pixel_y": 0.11999999999999034,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 12,
+                "x": 13,
                 "y": 99.72000000000001,
                 "pixel_x": 120,
                 "pixel_y": 0.2799999999999869,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 13,
+                "x": 14,
                 "y": 99.80000000000001,
                 "pixel_x": 130,
                 "pixel_y": 0.19999999999998863,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 14,
+                "x": 15,
                 "y": 99.88000000000001,
                 "pixel_x": 140,
                 "pixel_y": 0.11999999999999034,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 15,
+                "x": 16,
                 "y": 99.72000000000001,
                 "pixel_x": 150,
                 "pixel_y": 0.2799999999999869,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 16,
+                "x": 17,
                 "y": 99.80000000000001,
                 "pixel_x": 160,
                 "pixel_y": 0.19999999999998863,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 17,
+                "x": 18,
                 "y": 99.88000000000001,
                 "pixel_x": 170,
                 "pixel_y": 0.11999999999999034,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 18,
+                "x": 19,
                 "y": 99.72000000000001,
                 "pixel_x": 180,
                 "pixel_y": 0.2799999999999869,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 19,
+                "x": 20,
                 "y": 99.80000000000001,
                 "pixel_x": 190,
                 "pixel_y": 0.19999999999998863,
                 "y_mapping_status": "ASSIGNED"
               },
               {
-                "x": 20,
+                "x": 21,
                 "y": 99.88000000000001,
                 "pixel_x": 200,
                 "pixel_y": 0.11999999999999034,

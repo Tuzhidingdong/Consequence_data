@@ -46,9 +46,9 @@ def test_all_five_outcome_operators_have_explicit_contracts() -> None:
     assert residual.status == "OK"
     assert residual.n_points_used == 3
 
-    nearest = value_at_x_nearest([0, 2], [4, 8], target_x=0, max_x_tolerance=0.1)
+    nearest = value_at_x_nearest([1, 3], [4, 8], target_x=1, max_x_tolerance=0.5)
     assert nearest.value == 4.0
-    missing = value_at_x_nearest([1, 2], [4, 8], target_x=0, max_x_tolerance=0.1)
+    missing = value_at_x_nearest([2, 3], [4, 8], target_x=1, max_x_tolerance=0.5)
     assert missing.status == "NOT_OBSERVED_AT_ORIGIN"
     assert missing.value is None
 

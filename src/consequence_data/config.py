@@ -29,12 +29,17 @@ class BoundsPolicy(ProfileModel):
         return self.default
 
 
+class AxisXPolicy(ProfileModel):
+    min_points: int = Field(default=1, ge=1)
+
+
 class AxisYPolicy(ProfileModel):
     default_physical_bounds: tuple[float, float] | None = None
     min_expected_y_max: float | None = None
 
 
 class AxesPolicy(ProfileModel):
+    x: AxisXPolicy = Field(default_factory=AxisXPolicy)
     y: AxisYPolicy = Field(default_factory=AxisYPolicy)
 
 
@@ -69,6 +74,11 @@ class NormalizationRule(ProfileModel):
     pattern: str
     category: str
     canonical: str | None = None
+
+
+class SlotValueNormalizer(ProfileModel):
+    pattern: str
+    replacement: str
 
 
 class NormalizationPolicy(ProfileModel):
@@ -116,8 +126,10 @@ class Profile(ProfileModel):
     axes: AxesPolicy = Field(default_factory=AxesPolicy)
     overbinding: OverbindingPolicy = Field(default_factory=OverbindingPolicy)
     contrast: ContrastPolicy = Field(default_factory=ContrastPolicy)
+    fragment_suffix_regex: str = r"_branch_\d+$"
     outcomes: dict[str, OutcomeMetric] = Field(default_factory=dict)
     normalization: NormalizationPolicy = Field(default_factory=NormalizationPolicy)
+    slot_value_normalizers: dict[str, list[SlotValueNormalizer]] = Field(default_factory=dict)
     synthesis: SynthesisPolicy = Field(default_factory=SynthesisPolicy)
     effect_modifiers: list[EffectModifier] = Field(default_factory=list)
     causal_tiers: list[CausalTier] = Field(default_factory=list)

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from .config import Profile
+from .schema import Bundle, ConditionSlot
 
 
 class OptionalInferenceAdapter(Protocol):
@@ -48,3 +49,30 @@ def normalize_label(
             return NormalizationResult(raw, inferred, inferred, "LLM_INFERRED", "external_adapter")
 
     return NormalizationResult(raw, raw.strip() or None, None, "UNMATCHED", None)
+
+
+def normalize_bundle_conditions(bundle: Bundle, profile: Profile) -> None:
+    """Apply ordered, profile-declared slot replacements and preserve source values."""
+    def normalize_one(slot_name: str, condition: ConditionSlot) -> None:
+        canonical = profile.canonical_slot(condition.slot or slot_name)
+        rules = profile.slot_value_normalizers.get(canonical)
+        if rules is None:
+            rules = profile.slot_value_normalizers.get(slot_name, [])
+        if not rules:
+            return
+        if condition.raw_value is None:
+            condition.raw_value = condition.value
+        raw = condition.raw_value
+        if not isinstance(raw, str):
+            return
+        normalized = raw
+        for rule in rules:
+            normalized = re.sub(rule.pattern, rule.replacement, normalized)
+        condition.value = normalized.strip()
+
+    for panel in bundle.panels:
+        for name, condition in panel.shared_controls.items():
+            normalize_one(name, condition)
+        for series in panel.series:
+            for name, condition in series.conditions.slots.items():
+                normalize_one(name, condition)

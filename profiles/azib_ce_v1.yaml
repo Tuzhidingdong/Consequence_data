@@ -22,6 +22,8 @@ bounds:
     "mA/cm2": {min: 0.0, max: 1000.0, severity: FLAG}
 
 axes:
+  x:
+    min_points: 5
   y:
     default_physical_bounds: [0.0, 102.0]
     min_expected_y_max: 1.0
@@ -40,12 +42,18 @@ slot_aliases:
   electrolyte: electrolyte_concentration
   temperature: ambient_temperature_reported
 
+fragment_suffix_regex: '_branch_\d+$'
+
 contrast:
   min_points: 5
   grid_size: 64
   tolerance: 0.02
   pseudo_overlap: 0.98
   max_pairs_per_panel: 100
+
+slot_value_normalizers:
+  cell_configuration:
+    - {pattern: '\s*(?://|\|\||‖|∥)\s*', replacement: '||'}
 
 normalization:
   dictionary:
@@ -70,7 +78,7 @@ outcomes:
     support_sign: negative
   value_at_origin:
     operator: value_at_x_nearest
-    parameters: {target_x: 0.0, max_x_tolerance: 0.1}
+    parameters: {target_x: 1.0, max_x_tolerance: 0.5}
     support_sign: positive
   tail_slope:
     operator: theil_sen_tail_slope

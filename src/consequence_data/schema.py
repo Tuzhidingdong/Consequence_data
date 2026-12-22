@@ -43,6 +43,7 @@ class ConditionSlot(SchemaModel):
     slot: str
     status: str | None = None
     value: Any = None
+    raw_value: Any = None
     unit: str | None = None
     source_level: str | None = None
     source_span: SourceSpan | None = None

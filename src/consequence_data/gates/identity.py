@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from .base import BundleIndex, Finding, GateOutcome, SeriesContext, Severity
 
 
@@ -21,10 +23,26 @@ class PlaceholderIdentityGuard:
 
         tokens = [value for value in (series.object_name, series.series_label) if value]
         placeholders = [token.lower() for token in context.profile.identity.placeholder_tokens]
-        hits = sorted({token for value in tokens for token in placeholders if token in value.lower()})
+        hits = {
+            token
+            for value in tokens
+            for token in placeholders
+            if token and token in value.lower()
+        }
+        for value in tokens:
+            if re.fullmatch(r"series[_-]?\d+", value.strip(), flags=re.IGNORECASE):
+                hits.add(value.strip())
+        has_real_sample_name = any(
+            value.strip()
+            and not any(token in value.lower() for token in placeholders if token)
+            and not re.fullmatch(r"series[_-]?\d+", value.strip(), flags=re.IGNORECASE)
+            for value in tokens
+        )
+        if series.series_id.strip().lower().startswith("marker:") and not has_real_sample_name:
+            hits.add("marker:")
         if hits:
             findings.append(
-                Finding(self.name, self.level, Severity.FLAG, "PLACEHOLDER_IDENTITY", "placeholder tokens in identity: " + ", ".join(hits))
+                Finding(self.name, self.level, Severity.REJECT, "PLACEHOLDER_IDENTITY", "placeholder tokens in identity: " + ", ".join(sorted(hits)))
             )
         elif series.object_name is None and series.series_label is None:
             findings.append(

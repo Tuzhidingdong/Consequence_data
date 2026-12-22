@@ -21,6 +21,24 @@ CLASS_INSUFFICIENT = "INSUFFICIENT_DATA"
 CLASS_INCOMPATIBLE = "INCOMPATIBLE_UNITS"
 
 
+def parent_trace_stem(series_id: str, profile: Profile) -> str:
+    """Remove the profile-declared fragment suffix from a trace identity."""
+    return re.sub(profile.fragment_suffix_regex, "", series_id) if profile.fragment_suffix_regex else series_id
+
+
+def is_same_parent_fragment(left: Series, right: Series, profile: Profile) -> bool:
+    """Return true when distinct identities resolve to one parent trace stem."""
+    if left.series_id == right.series_id or not profile.fragment_suffix_regex:
+        return False
+    has_left_suffix = re.search(profile.fragment_suffix_regex, left.series_id) is not None
+    has_right_suffix = re.search(profile.fragment_suffix_regex, right.series_id) is not None
+    if not (has_left_suffix or has_right_suffix):
+        return False
+    parent_left = parent_trace_stem(left.series_id, profile)
+    parent_right = parent_trace_stem(right.series_id, profile)
+    return bool(parent_left) and parent_left == parent_right
+
+
 @dataclass(frozen=True)
 class ContrastPair:
     bundle: str
@@ -122,8 +140,10 @@ def _interp(x: list[float], y: list[float], grid: np.ndarray) -> np.ndarray | No
 def compare_series(
     bundle: str, panel: Panel, left: Series, right: Series, profile: Profile,
     *, panel_key: str | None = None,
-) -> ContrastPair:
-    """Compare one ordered pair using condition deltas and common-grid shape."""
+) -> ContrastPair | None:
+    """Compare one ordered pair; same-parent trace fragments are never paired."""
+    if is_same_parent_fragment(left, right, profile):
+        return None
     signature_left = _signature(panel, left, profile)
     signature_right = _signature(panel, right, profile)
     differences, one_sided = _compare_conditions(signature_left, signature_right)
@@ -214,19 +234,29 @@ def compare_panel(
     panel: Panel,
     profile: Profile,
     allowed_ids: set[str] | None = None,
-    *, panel_key: str | None = None,
+    *,
+    panel_key: str | None = None,
+    diagnostics: dict[str, int] | None = None,
 ) -> list[ContrastPair]:
-    """Compare eligible pairs in deterministic order."""
+    """Compare eligible pairs in deterministic order, excluding shared trace fragments."""
     series = sorted(
         (item for item in panel.series if item.curve.points and (allowed_ids is None or item.series_id in allowed_ids)),
         key=lambda item: item.series_id,
     )
-    pairs = [
-        (series[i], series[j])
-        for i in range(len(series))
-        for j in range(i + 1, len(series))
-    ][: profile.contrast.max_pairs_per_panel]
-    return [compare_series(bundle, panel, left, right, profile, panel_key=panel_key) for left, right in pairs]
+    pairs: list[tuple[Series, Series]] = []
+    for index_a in range(len(series)):
+        for index_b in range(index_a + 1, len(series)):
+            left, right = series[index_a], series[index_b]
+            if is_same_parent_fragment(left, right, profile):
+                if diagnostics is not None:
+                    diagnostics["SAME_PARENT_FRAGMENT_EXCLUDED"] = diagnostics.get("SAME_PARENT_FRAGMENT_EXCLUDED", 0) + 1
+                continue
+            pairs.append((left, right))
+    results = (
+        compare_series(bundle, panel, left, right, profile, panel_key=panel_key)
+        for left, right in pairs[: profile.contrast.max_pairs_per_panel]
+    )
+    return [pair for pair in results if pair is not None]
 
 
 def _label(series: Series) -> str:
@@ -463,6 +493,8 @@ def build_within_panel_contrasts(
     for index_a in range(len(series)):
         for index_b in range(index_a + 1, len(series)):
             left, right = series[index_a], series[index_b]
+            if is_same_parent_fragment(left, right, profile):
+                continue
             roles = role_resolver(panel, left, right, profile)
             shared = _shared_controls(panel, left, right, profile)
             not_reported, ledger = _confounder_ledger(panel, left, right, profile)
