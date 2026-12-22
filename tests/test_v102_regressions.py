@@ -101,7 +101,7 @@ def test_profile_slot_value_normalizers_are_ordered_and_keep_raw_values() -> Non
         item.conditions.slots["cell_configuration"].raw_value
         for item in items
     ]
-    assert values == ["Zn||Cu"] * 3
+    assert values == ["Zn||Cu"] * len(raw_values)
     assert preserved == list(raw_values)
 
 
