@@ -87,13 +87,22 @@ def _survival_summary(records: list[WithinPanelContrastRecord], metric: str) -> 
         relation = record.survival_relations.get(metric)
         item = record.outcome_deltas.get(metric, {})
         delta = item.get("delta_y")
-        if relation == "TREATMENT_DOMINATES_LOWER_BOUND":
+        if relation in {
+            "TREATMENT_DOMINATES_LOWER_BOUND",
+            "TREATMENT_DOMINATES_CONTROL_NEVER_REACHED",
+        }:
             wins += 1
-        elif relation == "CONTROL_DOMINATES_LOWER_BOUND":
+        elif relation in {
+            "CONTROL_DOMINATES_LOWER_BOUND",
+            "CONTROL_DOMINATES_TREATMENT_NEVER_REACHED",
+        }:
             losses += 1
         elif relation == "BOTH_CENSORED_INDETERMINATE":
             indeterminate += 1
-        elif relation == "NEVER_THRESHOLD_UNOBSERVED":
+        elif relation in {
+            "NEVER_THRESHOLD_UNOBSERVED",
+            "BOTH_NEVER_REACHED_THRESHOLD",
+        }:
             never_threshold_unobserved += 1
         elif relation == "UNCENSORED_EXACT" and delta is not None:
             if delta > 0:
@@ -139,7 +148,19 @@ def build_layer1_report(
 
     strata: list[dict[str, Any]] = []
     for (category, shared), members in sorted(grouped.items(), key=lambda item: item[0]):
-        metric_names = sorted({name for record in members for name, value in record.outcome_deltas.items() if value.get("delta_y") is not None})
+        metric_names = sorted(
+            {
+                name
+                for record in members
+                for name, value in record.outcome_deltas.items()
+                if value.get("delta_y") is not None
+            }
+            | {
+                name
+                for record in members
+                for name in record.survival_relations
+            }
+        )
         outcomes: dict[str, Any] = {}
         for metric in metric_names:
             observations = []

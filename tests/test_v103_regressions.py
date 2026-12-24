@@ -55,7 +55,7 @@ def test_above_direction_never_below_threshold_has_no_survival_value() -> None:
     assert not result.is_right_censored
 
 
-def test_never_threshold_result_does_not_create_signed_delta_or_win() -> None:
+def test_one_sided_never_threshold_preserves_missing_delta_and_counts_a_win() -> None:
     profile = make_profile(
         outcomes={
             "survival_x": {
@@ -93,12 +93,12 @@ def test_never_threshold_result_does_not_create_signed_delta_or_win() -> None:
     record = records[0]
     assert record.outcome_deltas["survival_x"]["delta_y"] is None
     assert record.outcome_deltas["survival_x"]["status"] == "NEVER_ABOVE_THRESHOLD"
-    assert record.survival_relations["survival_x"] == "NEVER_THRESHOLD_UNOBSERVED"
+    assert record.survival_relations["survival_x"] == "TREATMENT_DOMINATES_CONTROL_NEVER_REACHED"
 
     summary = _survival_summary(records, "survival_x")
-    assert summary["treatment_wins"] == 0
+    assert summary["treatment_wins"] == 1
     assert summary["control_wins"] == 0
-    assert summary["never_threshold_unobserved"] == 1
+    assert summary["never_threshold_unobserved"] == 0
 
 
 def test_series_y_unit_is_preserved_by_bundle_ingestion(tmp_path: Path) -> None:

@@ -14,6 +14,9 @@ non_identity_label_patterns:
   - '(?i)\b\d+(?:\.\d+)?\s*a\s*g(?:\s*[-−]?\s*1)?\b'
   - '(?i)\b\d+(?:\.\d+)?\s*m\s*a\s*cm(?:\s*[-−]?\s*2)\b'
   - '(?i)\bvolt(?:s)?\b'
+  - '(?i)\bcurrent\s+density\s*[:=]'
+  - '(?i)^\s*average\b.*%'
+  - '(?i)^\s*cycle\s+number\b'
 
 bounds:
   default:
@@ -68,6 +71,9 @@ normalization:
     BBI: additive
   baseline_regex: '\b(bare|pristine|blank|pure|unmodified|control)\b'
   intervention_rules:
+    - {pattern: '(?i)(?:\+\s*[A-Za-z][A-Za-z0-9.-]*|\b[A-Za-z][A-Za-z0-9.-]*\s*\+\s*[A-Za-z][A-Za-z0-9.-]*|\bBE\s*/\s*(?:5|10)\s*Cor\b)', category: additive}
+    - {pattern: '(?i)(?:\b(?:AS-|SS-)?IHF\s*/\s*Zn\b|\bGP\s*/\s*Zn\b|[/@]\s*Zn\b)', category: surface_modification}
+    - {pattern: '(?i)\b(?:TEP\s*-\s*H2O|PEGDME)\b', category: electrolyte_engineering}
     - {pattern: '\bBBI\b', category: additive, canonical: BBI}
     - {pattern: '\bcoating\b', category: surface_modification, canonical: coating}
 

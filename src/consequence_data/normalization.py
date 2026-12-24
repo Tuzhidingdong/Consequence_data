@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Iterable, Protocol
 
 from .config import Profile
 from .schema import Bundle, ConditionSlot
@@ -49,6 +49,38 @@ def normalize_label(
             return NormalizationResult(raw, inferred, inferred, "LLM_INFERRED", "external_adapter")
 
     return NormalizationResult(raw, raw.strip() or None, None, "UNMATCHED", None)
+
+def normalize_label_candidates(
+    raw_labels: Iterable[str | None],
+    profile: Profile,
+    *,
+    dictionary: dict[str, str] | None = None,
+    inference_adapter: OptionalInferenceAdapter | None = None,
+    enable_llm: bool = False,
+) -> NormalizationResult | None:
+    """Try source labels in order, preferring the first Profile-classified candidate."""
+    first_result: NormalizationResult | None = None
+    seen: set[str] = set()
+    for candidate in raw_labels:
+        if candidate is None:
+            continue
+        raw = str(candidate)
+        key = raw.strip().casefold()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        result = normalize_label(
+            raw,
+            profile,
+            dictionary=dictionary,
+            inference_adapter=inference_adapter,
+            enable_llm=enable_llm,
+        )
+        if first_result is None:
+            first_result = result
+        if result.intervention_category is not None:
+            return result
+    return first_result
 
 
 def normalize_bundle_conditions(bundle: Bundle, profile: Profile) -> None:

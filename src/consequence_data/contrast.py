@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 from .config import Profile
-from .normalization import normalize_label
+from .normalization import normalize_label_candidates
 from .operators import OutcomeResult
 from .schema import ConditionSlot, Panel, Series
 
@@ -526,19 +526,37 @@ def build_within_panel_contrasts(
                         metric_spec is not None
                         and metric_spec.operator == "threshold_survival_x"
                     )
-                    never_threshold = next(
-                        (
-                            item for item in (control, treatment)
-                            if is_threshold_metric
-                            and item.value is None
-                            and item.status in {"NEVER_ABOVE_THRESHOLD", "NEVER_BELOW_THRESHOLD"}
-                        ),
-                        None,
+                    never_statuses = {"NEVER_ABOVE_THRESHOLD", "NEVER_BELOW_THRESHOLD"}
+                    control_never = (
+                        is_threshold_metric
+                        and control.value is None
+                        and control.status in never_statuses
+                    )
+                    treatment_never = (
+                        is_threshold_metric
+                        and treatment.value is None
+                        and treatment.status in never_statuses
+                    )
+                    control_has_threshold_value = (
+                        control.value is not None
+                        and (
+                            control.status in {"EVENT_OBSERVED", "RIGHT_CENSORED"}
+                            or control.is_right_censored
+                        )
+                    )
+                    treatment_has_threshold_value = (
+                        treatment.value is not None
+                        and (
+                            treatment.status in {"EVENT_OBSERVED", "RIGHT_CENSORED"}
+                            or treatment.is_right_censored
+                        )
                     )
                     value = None
                     status = "OUTCOME_UNAVAILABLE"
-                    if never_threshold is not None:
-                        status = never_threshold.status
+                    if control_never:
+                        status = control.status
+                    elif treatment_never:
+                        status = treatment.status
                     elif control.value is not None and treatment.value is not None:
                         value, status = float(treatment.value - control.value), "OK"
                     elif treatment.value is None:
@@ -558,7 +576,13 @@ def build_within_panel_contrasts(
                         "treatment_right_censored": treatment.is_right_censored,
                     }
                     if is_threshold_metric:
-                        if never_threshold is not None:
+                        if control_never and treatment_never:
+                            survival[metric] = "BOTH_NEVER_REACHED_THRESHOLD"
+                        elif control_never and treatment_has_threshold_value:
+                            survival[metric] = "TREATMENT_DOMINATES_CONTROL_NEVER_REACHED"
+                        elif treatment_never and control_has_threshold_value:
+                            survival[metric] = "CONTROL_DOMINATES_TREATMENT_NEVER_REACHED"
+                        elif control_never or treatment_never:
                             survival[metric] = "NEVER_THRESHOLD_UNOBSERVED"
                         elif treatment.is_right_censored and control.is_right_censored:
                             survival[metric] = "BOTH_CENSORED_INDETERMINATE"
@@ -569,8 +593,14 @@ def build_within_panel_contrasts(
                         else:
                             survival[metric] = "UNCENSORED_EXACT"
 
-            raw_label = _label(roles.treatment, profile) if roles.treatment is not None else roles.intervention_delta_raw or ""
-            normalized = normalize_label(raw_label, profile) if raw_label else None
+            label_candidates = []
+            if roles.treatment is not None:
+                treatment_label = _label(roles.treatment, profile)
+                if treatment_label:
+                    label_candidates.append(treatment_label)
+            if roles.intervention_delta_raw:
+                label_candidates.append(roles.intervention_delta_raw)
+            normalized = normalize_label_candidates(label_candidates, profile)
             category = normalized.intervention_category if normalized else None
             if category is None and roles.control_basis == "DOSE_RESPONSE_GROUP":
                 category = roles.gradient_slot
