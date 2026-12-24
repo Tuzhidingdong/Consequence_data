@@ -227,5 +227,5 @@ def test_new_annotation_labels_are_rejected_and_never_become_control_pairs(label
     assert records[0].treatment_series_id is None
 
 
-def test_package_version_is_104() -> None:
-    assert __version__ == "1.0.4"
+def test_package_version_is_105() -> None:
+    assert __version__ == "1.0.5"
