@@ -69,7 +69,71 @@ slot_value_normalizers:
 normalization:
   dictionary:
     BBI: additive
-  baseline_regex: '\b(bare|pristine|blank|pure|unmodified|control)\b'
+  baseline_regex: '\b(bare|pristine|blank|pure|unmodified|control)\b|^\s*H2O\s*
+  intervention_rules:
+    - {pattern: '(?i)(?:\+\s*[A-Za-z][A-Za-z0-9.-]*|\b[A-Za-z][A-Za-z0-9.-]*\s*\+\s*[A-Za-z][A-Za-z0-9.-]*|\bBE\s*/\s*(?:5|10)\s*Cor\b)', category: additive}
+    - {pattern: '(?i)(?:\b(?:AS-|SS-)?IHF\s*/\s*Zn\b|\bGP\s*/\s*Zn\b|[/@]\s*Zn\b)', category: surface_modification}
+    - {pattern: '(?i)\b(?:TEP\s*-\s*H2O|PEGDME)\b', category: electrolyte_engineering}
+    - {pattern: '\bBBI\b', category: additive, canonical: BBI}
+    - {pattern: '\bcoating\b', category: surface_modification, canonical: coating}
+
+outcomes:
+  plateau_mean:
+    operator: trimmed_plateau_mean
+    parameters: {burn_in_x: 0.0, trim_fraction: 0.05, min_post_burnin_points: 5}
+    support_sign: positive
+  survival_x:
+    operator: threshold_survival_x
+    parameters: {threshold_y: 95.0, direction: below, consecutive_k: 2, burn_in_x: 0.0}
+    support_sign: positive
+  residual_mad:
+    operator: residual_mad
+    parameters: {burn_in_x: 0.0, smooth_window: 5}
+    support_sign: negative
+  value_at_origin:
+    operator: value_at_x_nearest
+    parameters: {target_x: 1.0, max_x_tolerance: 0.5}
+    support_sign: positive
+  tail_slope:
+    operator: theil_sen_tail_slope
+    parameters: {tail_fraction: 0.3, min_points: 3}
+    support_sign: negative
+
+effect_modifiers:
+  - {slot: current_density, kind: continuous}
+  - {slot: areal_capacity, kind: continuous}
+  - {slot: cell_configuration, kind: categorical}
+  - {slot: electrolyte_concentration, kind: continuous}
+  - {slot: additive_concentration, kind: continuous}
+  - {slot: voltage_window, kind: categorical}
+  - {slot: ambient_temperature_reported, kind: continuous}
+  - {slot: series_condition, kind: categorical}
+
+causal_tiers:
+  - {tier: 0, variables: [intervention_category]}
+  - {tier: 1, variables: [current_density, areal_capacity, cell_configuration, electrolyte_concentration, additive_concentration, voltage_window, ambient_temperature_reported, series_condition]}
+  - {tier: 2, variables: [plateau_mean, survival_x, residual_mad, value_at_origin, tail_slope]}
+min_papers_for_layer3: 10
+layer3_min_effect_threshold: 0.1
+layer3_missing_confounder_threshold: 0.5
+layer3_ci_alpha: 0.05
+layer3_min_pair_observations: 6
+max_alerts_per_stratum: 50
+llm_hypothesis_drafter_enabled: false
+
+synthesis:
+  core_confounder_slots: [current_density, areal_capacity, cell_configuration, electrolyte_concentration, additive_concentration, voltage_window, ambient_temperature_reported, series_condition, cycle_count]
+  stratify_shared_control_slots: [current_density, areal_capacity, cell_configuration, electrolyte_concentration, additive_concentration, voltage_window, ambient_temperature_reported, series_condition]
+
+outputs:
+  audit_report: ingestion_audit_report.md
+  outcomes_csv: deterministic_outcomes.csv
+  outcomes_parquet: deterministic_outcomes.parquet
+  panel_evidence: mvp_within_panel_causal_evidence.md
+  within_panel_contrasts_json: within_panel_contrasts.json
+  synthesis_report_markdown: cross_paper_synthesis_report.md
+  synthesis_report_json: cross_paper_synthesis_report.json
+
   intervention_rules:
     - {pattern: '(?i)(?:\+\s*[A-Za-z][A-Za-z0-9.-]*|\b[A-Za-z][A-Za-z0-9.-]*\s*\+\s*[A-Za-z][A-Za-z0-9.-]*|\bBE\s*/\s*(?:5|10)\s*Cor\b)', category: additive}
     - {pattern: '(?i)(?:\b(?:AS-|SS-)?IHF\s*/\s*Zn\b|\bGP\s*/\s*Zn\b|[/@]\s*Zn\b)', category: surface_modification}
