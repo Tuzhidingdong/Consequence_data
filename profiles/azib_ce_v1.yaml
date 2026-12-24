@@ -69,7 +69,7 @@ slot_value_normalizers:
 normalization:
   dictionary:
     BBI: additive
-  baseline_regex: '\b(bare|pristine|blank|pure|unmodified|control)\b|^\s*H2O\s*
+  baseline_regex: '\b(bare|pristine|blank|pure|unmodified|control)\b|^\s*H2O\s*$'
   intervention_rules:
     - {pattern: '(?i)(?:\+\s*[A-Za-z][A-Za-z0-9.-]*|\b[A-Za-z][A-Za-z0-9.-]*\s*\+\s*[A-Za-z][A-Za-z0-9.-]*|\bBE\s*/\s*(?:5|10)\s*Cor\b)', category: additive}
     - {pattern: '(?i)(?:\b(?:AS-|SS-)?IHF\s*/\s*Zn\b|\bGP\s*/\s*Zn\b|[/@]\s*Zn\b)', category: surface_modification}
