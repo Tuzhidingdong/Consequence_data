@@ -21,7 +21,7 @@ from scipy.stats import t as student_t
 from ..config import Profile
 from ..io_utils import atomic_write_text
 from ..contrast import WithinPanelContrastRecord
-from .layer2_causal import _e_value_analysis
+from .layer2_causal import build_layer2_report
 from .meta_layer1 import PRIMARY_CONTROL_BASES
 
 
@@ -122,8 +122,7 @@ def _contradiction_analysis(
     for record in primary:
         category = record.intervention_category or "UNCLASSIFIED"
         for metric in record.outcome_deltas:
-            if _delta(record, metric) is not None:
-                grouped[(category, metric)].append(record)
+            grouped[(category, metric)].append(record)
 
     alerts: list[dict[str, Any]] = []
     strata: list[dict[str, Any]] = []
@@ -143,14 +142,13 @@ def _contradiction_analysis(
         paper_directions: dict[str, str] = {}
         for paper_id, values in sorted(paper_values.items()):
             mean_value = sum(values) / len(values)
-            paper_directions[paper_id] = (
-                "POSITIVE" if mean_value > 0
-                else "NEGATIVE" if mean_value < 0
-                else "ZERO"
-            )
+            if mean_value > 0:
+                paper_directions[paper_id] = "POSITIVE"
+            elif mean_value < 0:
+                paper_directions[paper_id] = "NEGATIVE"
         direction_counts: dict[str, int] = {
             direction: sum(value == direction for value in paper_directions.values())
-            for direction in ("POSITIVE", "NEGATIVE", "ZERO")
+            for direction in ("POSITIVE", "NEGATIVE")
         }
         direction_counts = {key: value for key, value in direction_counts.items() if value}
         majority_count = max(direction_counts.values(), default=0)
@@ -158,10 +156,13 @@ def _contradiction_analysis(
             direction for direction, count in direction_counts.items()
             if count == majority_count
         )
-        majority_direction = majority_directions[0] if len(majority_directions) == 1 else "MIXED"
+        if not direction_counts:
+            majority_direction = "NO_NUMERIC_DELTAS"
+        else:
+            majority_direction = majority_directions[0] if len(majority_directions) == 1 else "MIXED"
         minority_paper_ids = sorted(
             paper_id for paper_id, direction in paper_directions.items()
-            if direction not in majority_directions
+            if majority_directions and direction not in majority_directions
         )
         minority_count = len(minority_paper_ids)
 
@@ -266,6 +267,7 @@ def _contradiction_analysis(
         strata.append({
             "intervention_category": category,
             "outcome": metric,
+            "status": "OK" if direction_counts else "INSUFFICIENT_DATA",
             "paper_direction_count": len(paper_directions),
             "direction_counts": direction_counts,
             "majority_direction": majority_direction,
@@ -356,15 +358,22 @@ def build_evidence_ledgers(
     records: Iterable[WithinPanelContrastRecord],
     alerts: list[dict[str, Any]],
     profile: Profile,
+    *,
+    layer2_report: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Create traceable ledgers for each intervention-category/outcome pair."""
     primary = [item for item in records if item.control_basis in PRIMARY_CONTROL_BASES]
+    if layer2_report is None:
+        layer2_report = build_layer2_report(primary, profile)
+    layer2_index = {
+        (item["intervention_category"], item["outcome"]): item
+        for item in layer2_report.get("analyses", [])
+    }
     grouped: dict[tuple[str, str], list[WithinPanelContrastRecord]] = defaultdict(list)
     for record in primary:
         category = record.intervention_category or "UNCLASSIFIED"
-        for metric, item in record.outcome_deltas.items():
-            if _finite(item.get("delta_y")) is not None:
-                grouped[(category, metric)].append(record)
+        for metric in record.outcome_deltas:
+            grouped[(category, metric)].append(record)
     ledgers = []
     for (category, metric), members in sorted(grouped.items()):
         spec = profile.outcomes.get(metric)
@@ -384,6 +393,18 @@ def build_evidence_ledgers(
             if item["intervention_category"] == category and item["outcome"] == metric
         ]
         summary = _weighted_summary(members, metric)
+        layer2_stratum = layer2_index.get((category, metric))
+        e_value = (
+            layer2_stratum.get("e_value_sensitivity")
+            if layer2_stratum is not None else None
+        )
+        if e_value is None:
+            e_value = {
+                "status": "INSUFFICIENT_SAMPLE_FOR_LAYER2",
+                "e_value_point": None,
+                "e_value_ci95_lower": None,
+                "e_value_ci_lower": None,
+            }
         ledgers.append({
             "intervention_category": category,
             "outcome": metric,
@@ -393,7 +414,7 @@ def build_evidence_ledgers(
             "contradiction_alert_count": len(related_alerts),
             "contradiction_alert_ids": [item["alert_id"] for item in related_alerts],
             "missing_confounder_rate": _missing_rate(members, profile),
-            "e_value": _e_value_analysis(members, metric),
+            "e_value": e_value,
             "provenance": [
                 {
                     "contrast_id": _contrast_id(record, metric),
@@ -736,7 +757,8 @@ def build_layer3_report(
     ))
     alerts, contradiction_strata, total_contradiction_pairs = _contradiction_analysis(received, profile)
     graph = discover_constrained_graph(received, profile)
-    ledgers = build_evidence_ledgers(received, alerts, profile)
+    layer2_report = build_layer2_report(received, profile)
+    ledgers = build_evidence_ledgers(received, alerts, profile, layer2_report=layer2_report)
     stratum_index = {
         (item["intervention_category"], item["outcome"]): item
         for item in contradiction_strata

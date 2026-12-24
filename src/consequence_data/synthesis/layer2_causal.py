@@ -125,7 +125,7 @@ def _e_value_analysis(records: list[WithinPanelContrastRecord], metric: str) -> 
     papers = {row["paper"] for row in rows}
     if len(papers) < MIN_INDEPENDENT_PAPERS or len(rows) < MIN_INDEPENDENT_PAPERS:
         return {
-            "status": "DEGENERATE_LOW_VARIANCE" if degenerate_rows else "INSUFFICIENT_SAMPLE_FOR_LAYER2",
+            "status": "INSUFFICIENT_SAMPLE_FOR_LAYER2",
             "effect_measure": "Hedges_g",
             "conversion": "RR ≈ exp(|g| × sqrt(3) / pi)",
             "n_degenerate_records": len(degenerate_rows),
@@ -134,6 +134,7 @@ def _e_value_analysis(records: list[WithinPanelContrastRecord], metric: str) -> 
             "n_independent_papers": len(papers),
             "e_value_point": None,
             "e_value_ci95_lower": None,
+            "e_value_ci_lower": None,
         }
     summary = _cluster_mean(rows)
     mean = summary["weighted_mean"]
@@ -146,6 +147,7 @@ def _e_value_analysis(records: list[WithinPanelContrastRecord], metric: str) -> 
             "n_independent_papers": len(papers),
             "e_value_point": None,
             "e_value_ci95_lower": None,
+            "e_value_ci_lower": None,
         }
     low, high = summary["ci95_low"], summary["ci95_high"]
     if low <= 0.0 <= high:
@@ -168,6 +170,7 @@ def _e_value_analysis(records: list[WithinPanelContrastRecord], metric: str) -> 
         "n_independent_papers": len(papers),
         "e_value_point": _e_value(mean),
         "e_value_ci95_lower": _e_value(closest_to_null),
+        "e_value_ci_lower": _e_value(closest_to_null),
         "interpretation": (
             "Minimum approximate risk-ratio association strength required for an "
             "unobserved confounder to explain away the point estimate; the CI value "
@@ -372,30 +375,38 @@ def build_layer2_report(
         key=lambda item: (_paper(item), item.bundle, item.panel_id, item.series_a, item.series_b),
     )
     primary = [item for item in received if item.control_basis in PRIMARY_CONTROL_BASES]
-    grouped: dict[str, list[WithinPanelContrastRecord]] = defaultdict(list)
+    grouped: dict[tuple[str, str], list[WithinPanelContrastRecord]] = defaultdict(list)
     for record in primary:
-        grouped[record.intervention_category or "UNCLASSIFIED"].append(record)
+        category = record.intervention_category or "UNCLASSIFIED"
+        for metric in record.outcome_deltas:
+            grouped[(category, metric)].append(record)
 
     analyses = []
-    for category, members in sorted(grouped.items()):
-        metrics = sorted({
-            metric for record in members for metric, item in record.outcome_deltas.items()
-            if item.get("delta_y") is not None
+    for (category, metric), members in sorted(grouped.items()):
+        usable = [record for record in members if _delta(record, metric) is not None]
+        papers = {_paper(record) for record in usable}
+        enough = len(papers) >= MIN_INDEPENDENT_PAPERS and len(usable) >= MIN_INDEPENDENT_PAPERS
+        e_value = _e_value_analysis(usable, metric)
+        status = "OK" if enough else "INSUFFICIENT_SAMPLE_FOR_LAYER2"
+        if not enough:
+            e_value = {
+                **e_value,
+                "status": "INSUFFICIENT_SAMPLE_FOR_LAYER2",
+                "e_value_point": None,
+                "e_value_ci95_lower": None,
+                "e_value_ci_lower": None,
+            }
+        analyses.append({
+            "intervention_category": category,
+            "outcome": metric,
+            "status": status,
+            "e_value_status": e_value["status"],
+            "n_records": len(usable),
+            "n_independent_papers": len(papers),
+            "e_value_sensitivity": e_value,
+            "complete_case_vs_full_sample_shift": _missingness_shift(usable, metric, profile),
+            "effect_modifier_analysis": _modifier_analysis(usable, metric, profile),
         })
-        for metric in metrics:
-            papers = {_paper(record) for record in members if _delta(record, metric) is not None}
-            usable = [record for record in members if _delta(record, metric) is not None]
-            enough = len(papers) >= MIN_INDEPENDENT_PAPERS and len(usable) >= MIN_INDEPENDENT_PAPERS
-            analyses.append({
-                "intervention_category": category,
-                "outcome": metric,
-                "status": "OK" if enough else "INSUFFICIENT_SAMPLE_FOR_LAYER2",
-                "n_records": len(usable),
-                "n_independent_papers": len(papers),
-                "e_value_sensitivity": _e_value_analysis(usable, metric),
-                "complete_case_vs_full_sample_shift": _missingness_shift(usable, metric, profile),
-                "effect_modifier_analysis": _modifier_analysis(usable, metric, profile),
-            })
     return {
         "schema_version": "1",
         "profile_id": profile.profile_id,
