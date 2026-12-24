@@ -152,5 +152,5 @@ def test_non_series_condition_difference_does_not_substitute_for_treatment_ident
     assert roles.treatment is None
 
 
-def test_package_version_is_105() -> None:
-    assert __version__ == "1.0.5"
+def test_package_version_is_106() -> None:
+    assert __version__ == "1.0.6"
