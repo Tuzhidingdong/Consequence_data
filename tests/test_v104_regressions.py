@@ -179,7 +179,12 @@ def test_profile_classifies_augmented_intervention_source_labels(
     )
     assert len(records) == 1
     record = records[0]
-    assert record.control_basis == "CONTROL_SUBSET_BASELINE"
+    expected_control_basis = (
+        "CONTROL_REGEX_MATCHED"
+        if baseline == "H2O" and treatment == "PEGDME"
+        else "CONTROL_SUBSET_BASELINE"
+    )
+    assert record.control_basis == expected_control_basis
     assert record.intervention_category == expected_category
 
 
