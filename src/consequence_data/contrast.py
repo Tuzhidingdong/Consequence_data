@@ -274,6 +274,67 @@ def _has_non_identity_label(series: Series, profile: Profile) -> bool:
     )
 
 
+def _has_valid_identity(series: Series, profile: Profile) -> bool:
+    """Return whether a series has a usable, non-placeholder identity label."""
+    values = [
+        value.strip()
+        for value in (series.object_name, series.series_label)
+        if isinstance(value, str) and value.strip()
+    ]
+    if not values or any(profile.is_non_identity_label(value) for value in values):
+        return False
+
+    placeholders = [
+        token.casefold()
+        for token in profile.identity.placeholder_tokens
+        if token and token.strip()
+    ]
+    if any(token in value.casefold() for value in values for token in placeholders):
+        return False
+    if any(
+        re.fullmatch(r"series[_-]?\d+", value, flags=re.IGNORECASE)
+        for value in values
+    ):
+        return False
+    has_named_identity = any(
+        value and not re.fullmatch(r"series[_-]?\d+", value, flags=re.IGNORECASE)
+        for value in values
+    )
+    if series.series_id.strip().casefold().startswith("marker:") and not has_named_identity:
+        return False
+    return True
+
+
+def _has_explicit_series_condition_difference(
+    panel: Panel, left: Series, right: Series, profile: Profile
+) -> bool:
+    """Require a difference explicitly reported at SERIES level on both sides."""
+    left_slots = _effective_slots(panel, left, profile)
+    right_slots = _effective_slots(panel, right, profile)
+    for slot in sorted(set(left_slots) & set(right_slots)):
+        a, b = left_slots[slot], right_slots[slot]
+        if (a.source_level or "").strip().upper() != "SERIES":
+            continue
+        if (b.source_level or "").strip().upper() != "SERIES":
+            continue
+
+        if (
+            a.status == "EXPLICIT_ABSENT"
+            and b.status == "REPORTED"
+            and b.value is not None
+        ) or (
+            b.status == "EXPLICIT_ABSENT"
+            and a.status == "REPORTED"
+            and a.value is not None
+        ):
+            return True
+
+        if a.status == b.status == "REPORTED" and a.value is not None and b.value is not None:
+            if a.value_key() != b.value_key() or (a.unit or "") != (b.unit or ""):
+                return True
+    return False
+
+
 def _tokens(value: str) -> list[tuple[str, int, int]]:
     return [(match.group(0).casefold(), match.start(), match.end()) for match in re.finditer(r"[\w.]+", value, flags=re.UNICODE)]
 
@@ -307,6 +368,20 @@ def _number(value: Any) -> float | None:
 
 def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -> RoleResolution:
     """Resolve roles without inventing a baseline when evidence is ambiguous."""
+
+    def primary_resolution(
+        control: Series,
+        treatment: Series,
+        basis: str,
+        delta: str | None = None,
+    ) -> RoleResolution:
+        if (
+            _has_valid_identity(treatment, profile)
+            or _has_explicit_series_condition_difference(panel, control, treatment, profile)
+        ):
+            return RoleResolution(control, treatment, basis, delta)
+        return RoleResolution(None, None, "HEAD_TO_HEAD_CONTRAST")
+
     left_slots, right_slots = _effective_slots(panel, left, profile), _effective_slots(panel, right, profile)
 
     absent_left = sorted(
@@ -324,9 +399,9 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
         and other.value is not None
     )
     if absent_left and not absent_right:
-        return RoleResolution(left, right, "CONTROL_EXPLICIT_ABSENT", absent_left[0])
+        return primary_resolution(left, right, "CONTROL_EXPLICIT_ABSENT", absent_left[0])
     if absent_right and not absent_left:
-        return RoleResolution(right, left, "CONTROL_EXPLICIT_ABSENT", absent_right[0])
+        return primary_resolution(right, left, "CONTROL_EXPLICIT_ABSENT", absent_right[0])
 
     has_invalid_identity = (
         _has_non_identity_label(left, profile)
@@ -336,18 +411,18 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
         label_left, label_right = _label(left, profile), _label(right, profile)
         delta = _subset_delta(label_left, label_right)
         if delta:
-            return RoleResolution(left, right, "CONTROL_SUBSET_BASELINE", delta)
+            return primary_resolution(left, right, "CONTROL_SUBSET_BASELINE", delta)
         delta = _subset_delta(label_right, label_left)
         if delta:
-            return RoleResolution(right, left, "CONTROL_SUBSET_BASELINE", delta)
+            return primary_resolution(right, left, "CONTROL_SUBSET_BASELINE", delta)
 
         baseline_pattern = profile.normalization.baseline_regex
         matches_left = bool(label_left and re.search(baseline_pattern, label_left, flags=re.IGNORECASE))
         matches_right = bool(label_right and re.search(baseline_pattern, label_right, flags=re.IGNORECASE))
         if matches_left != matches_right:
             if matches_left:
-                return RoleResolution(left, right, "CONTROL_REGEX_MATCHED", label_right or None)
-            return RoleResolution(right, left, "CONTROL_REGEX_MATCHED", label_left or None)
+                return primary_resolution(left, right, "CONTROL_REGEX_MATCHED", label_right or None)
+            return primary_resolution(right, left, "CONTROL_REGEX_MATCHED", label_left or None)
 
     gradient_candidates: list[tuple[str, float, float, str]] = []
     for slot in sorted(set(left_slots) & set(right_slots)):
@@ -372,7 +447,6 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
         return RoleResolution(low_series, high_series, "DOSE_RESPONSE_GROUP", raw_delta, slot)
 
     return RoleResolution(None, None, "HEAD_TO_HEAD_CONTRAST", None)
-
 
 def _is_suspect(slot: str, item: ConditionSlot | None, profile: Profile) -> bool:
     if item is None or item.status != "REPORTED" or item.value is None:
