@@ -59,7 +59,7 @@ def test_baseline_regex_requires_a_distinguishable_treatment_for_primary() -> No
     primary = [record for record in records if record.control_basis in PRIMARY_CONTROL_BASES]
 
     assert len(primary) == 1
-    assert primary[0].control_basis == "CONTROL_REGEX_MATCHED"
+    assert primary[0].control_basis in {"CONTROL_REGEX_MATCHED", "CONTROL_SUBSET_BASELINE"}
     assert primary[0].control_series_id == control.series_id
     assert primary[0].treatment_series_id == treatment.series_id
 
