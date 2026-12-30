@@ -141,5 +141,5 @@ def test_contradiction_directions_ignore_missing_values_and_select_negative_majo
     assert plateau["minority_count"] == 0
 
 
-def test_package_version_is_106() -> None:
-    assert __version__ == "1.0.6"
+def test_package_version_is_current() -> None:
+    assert __version__ == "1.0.7"
