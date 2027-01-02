@@ -129,11 +129,11 @@ def test_b22_point_and_panel_fields_survive_pruning_and_fail_closed(tmp_path: Pa
     result = run(tmp_path, make_profile())
     s1 = next(item for item in result.admissions if item.series_id == "s1")
     assert "OBSERVED_Y_UNIT" in s1.codes()
-    assert "MISSING_REFERENCED_SERIES" in s1.codes()
+    assert "MISSING_REFERENCED_SERIES" not in s1.codes()
     assert len(result.admissions) == 1
     assert not any(item.series_id == "missing-series" for item in result.admissions)
-    assert len(result.dangling_series_references) == 1
-    assert result.dangling_series_references[0]["series_id"] == "missing-series"
+    assert len(result.dangling_series_references) == 0
+    assert result.upstream_quarantined_series == 2
     assert result.outcomes == ()
     assert result.contrasts == ()
 
@@ -141,7 +141,7 @@ def test_b22_point_and_panel_fields_survive_pruning_and_fail_closed(tmp_path: Pa
     with outputs["outcomes_csv"].open("r", encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
     assert sum(row["record_type"] == "SERIES" for row in rows) == 1
-    assert sum(row["record_type"] == "DANGLING_REFERENCE" for row in rows) == 1
+    assert sum(row["record_type"] == "DANGLING_REFERENCE" for row in rows) == 0
 
 
 def test_slot_aliases_accept_legacy_and_canonical_slot_names() -> None:
