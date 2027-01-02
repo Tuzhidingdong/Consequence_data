@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from ..identity import is_grouped_time_duration_label
 from .base import BundleIndex, Finding, GateOutcome, SeriesContext, Severity
 
 
@@ -22,9 +23,14 @@ class PlaceholderIdentityGuard:
             )
 
         raw_tokens = [value for value in (series.object_name, series.series_label) if value]
+        grouped_duration_tokens = {
+            value for value in raw_tokens
+            if is_grouped_time_duration_label(context.panel, series, value)
+        }
         annotation_tokens = [
             value for value in raw_tokens
             if context.profile.is_non_identity_label(value)
+            and value not in grouped_duration_tokens
         ]
         if annotation_tokens:
             findings.append(Finding(
@@ -37,6 +43,7 @@ class PlaceholderIdentityGuard:
         tokens = [
             value for value in raw_tokens
             if not context.profile.is_non_identity_label(value)
+            or value in grouped_duration_tokens
         ]
         placeholders = [token.lower() for token in context.profile.identity.placeholder_tokens]
         hits = {
