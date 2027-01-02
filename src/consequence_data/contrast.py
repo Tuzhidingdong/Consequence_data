@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from .config import Profile
+from .identity import is_grouped_time_duration_label
 from .normalization import normalize_label_candidates
 from .operators import OutcomeResult
 from .schema import ConditionSlot, Panel, Series
@@ -259,29 +260,47 @@ def compare_panel(
     return [pair for pair in results if pair is not None]
 
 
-def _label(series: Series, profile: Profile) -> str:
+def _label(series: Series, profile: Profile, panel: Panel | None = None) -> str:
     for value in (series.object_name, series.series_label):
-        if value and not profile.is_non_identity_label(value):
+        if value and (
+            not profile.is_non_identity_label(value)
+            or (panel is not None and is_grouped_time_duration_label(panel, series, value))
+        ):
             return value.strip()
     return ""
 
 
-def _has_non_identity_label(series: Series, profile: Profile) -> bool:
+def _has_non_identity_label(
+    series: Series, profile: Profile, panel: Panel | None = None
+) -> bool:
     return any(
         profile.is_non_identity_label(value)
+        and not (
+            panel is not None
+            and is_grouped_time_duration_label(panel, series, value)
+        )
         for value in (series.object_name, series.series_label)
         if value
     )
 
 
-def _has_valid_identity(series: Series, profile: Profile) -> bool:
+def _has_valid_identity(
+    series: Series, profile: Profile, panel: Panel | None = None
+) -> bool:
     """Return whether a series has a usable, non-placeholder identity label."""
     values = [
         value.strip()
         for value in (series.object_name, series.series_label)
         if isinstance(value, str) and value.strip()
     ]
-    if not values or any(profile.is_non_identity_label(value) for value in values):
+    if not values or any(
+        profile.is_non_identity_label(value)
+        and not (
+            panel is not None
+            and is_grouped_time_duration_label(panel, series, value)
+        )
+        for value in values
+    ):
         return False
 
     placeholders = [
@@ -376,7 +395,7 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
         delta: str | None = None,
     ) -> RoleResolution:
         if (
-            _has_valid_identity(treatment, profile)
+            _has_valid_identity(treatment, profile, panel)
             or _has_explicit_series_condition_difference(panel, control, treatment, profile)
         ):
             return RoleResolution(control, treatment, basis, delta)
@@ -404,11 +423,11 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
         return primary_resolution(right, left, "CONTROL_EXPLICIT_ABSENT", absent_right[0])
 
     has_invalid_identity = (
-        _has_non_identity_label(left, profile)
-        or _has_non_identity_label(right, profile)
+        _has_non_identity_label(left, profile, panel)
+        or _has_non_identity_label(right, profile, panel)
     )
     if not has_invalid_identity:
-        label_left, label_right = _label(left, profile), _label(right, profile)
+        label_left, label_right = _label(left, profile, panel), _label(right, profile, panel)
         delta = _subset_delta(label_left, label_right)
         if delta:
             return primary_resolution(left, right, "CONTROL_SUBSET_BASELINE", delta)
@@ -419,17 +438,41 @@ def role_resolver(panel: Panel, left: Series, right: Series, profile: Profile) -
         baseline_pattern = profile.normalization.baseline_regex
         matches_left = bool(label_left and re.search(baseline_pattern, label_left, flags=re.IGNORECASE))
         matches_right = bool(label_right and re.search(baseline_pattern, label_right, flags=re.IGNORECASE))
-        if matches_left != matches_right:
+        both_named_identities = (
+            bool(label_left and label_right)
+            and _has_valid_identity(left, profile, panel)
+            and _has_valid_identity(right, profile, panel)
+        )
+        if both_named_identities and matches_left != matches_right:
             if matches_left:
                 return primary_resolution(left, right, "CONTROL_REGEX_MATCHED", label_right or None)
             return primary_resolution(right, left, "CONTROL_REGEX_MATCHED", label_left or None)
 
+    configured_gradient_slots = {
+        profile.canonical_slot(slot) for slot in profile.contrast.dose_response_slots
+    }
+    excluded_gradient_slots = {
+        profile.canonical_slot(slot) for slot in profile.contrast.dose_response_excluded_slots
+    }
+    eligible_gradient_slots = (
+        set(left_slots) & set(right_slots)
+    ) & configured_gradient_slots - excluded_gradient_slots
+
     gradient_candidates: list[tuple[str, float, float, str]] = []
-    for slot in sorted(set(left_slots) & set(right_slots)):
+    for slot in sorted(eligible_gradient_slots):
+        slot_items = [
+            _effective_slots(panel, candidate, profile).get(slot)
+            for candidate in panel.series
+        ]
+        if any(
+            item is not None
+            and (item.extraction_method or "").strip().upper() == "AXIS_RANGE_DERIVED"
+            for item in slot_items
+        ):
+            continue
         values = []
         unit = ""
-        for candidate in panel.series:
-            item = _effective_slots(panel, candidate, profile).get(slot)
+        for item in slot_items:
             if item is not None and item.status == "REPORTED" and item.value is not None:
                 number = _number(item.value)
                 if number is not None:

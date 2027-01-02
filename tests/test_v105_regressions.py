@@ -153,4 +153,4 @@ def test_non_series_condition_difference_does_not_substitute_for_treatment_ident
 
 
 def test_package_version_is_current() -> None:
-    assert __version__ == "1.0.7"
+    assert __version__ == "1.0.8"

@@ -94,5 +94,5 @@ def test_anonymous_and_duration_labels_are_excluded_from_primary(
     assert record.control_basis not in PRIMARY_CONTROL_BASES
 
 
-def test_package_version_is_107() -> None:
-    assert __version__ == "1.0.7"
+def test_package_version_is_108() -> None:
+    assert __version__ == "1.0.8"

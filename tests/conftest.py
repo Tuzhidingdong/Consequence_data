@@ -112,7 +112,7 @@ def make_profile(**overrides) -> Profile:
             "default": {"min": -100.0, "max": 100.0, "severity": "FLAG"},
             "by_unit": {"%": {"min": 0.0, "max": 105.0, "severity": "FLAG"}},
         },
-        "identity": {"placeholder_tokens": ["placeholder", "unassigned"]},
+        "identity": {"placeholder_tokens": ["placeholder", "unassigned", "unnamed"]},
         "overbinding": {
             "broad_scopes": ["PAPER", "FIGURE"],
             "max_fanout": 2,
@@ -124,6 +124,8 @@ def make_profile(**overrides) -> Profile:
             "tolerance": 0.02,
             "pseudo_overlap": 0.98,
             "max_pairs_per_panel": 10,
+            "dose_response_slots": ["load"],
+            "dose_response_excluded_slots": ["cycle_count"],
         },
     }
     payload.update(overrides)

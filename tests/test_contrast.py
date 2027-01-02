@@ -9,6 +9,7 @@ from consequence_data.contrast import (
     CLASS_UNSUPPORTED,
     compare_panel,
     compare_series,
+    role_resolver,
 )
 from consequence_data.schema import ConditionSlot, Curve, CurvePoint, Panel, Series
 
@@ -23,14 +24,19 @@ def series(
     *,
     load: float | None = None,
     unit: str | None = None,
+    object_name: str | None = None,
+    series_label: str | None = None,
+    extra_slots: dict[str, ConditionSlot] | None = None,
 ) -> Series:
-    slots = {}
+    slots = dict(extra_slots or {})
     if load is not None:
         slots["load"] = ConditionSlot(
             slot="load", status="REPORTED", value=load, unit="u", source_level="SERIES"
         )
     return Series(
         series_id=name,
+        object_name=object_name,
+        series_label=series_label,
         y_unit=unit,
         conditions={"slots": slots},
         curve=Curve(points=[CurvePoint(x=x, y=y) for x, y in xy]),
@@ -154,3 +160,82 @@ def test_valid_label_baseline_prevents_unsupported_description() -> None:
     )
     pair = compare_series("bundle", panel(control, treatment), control, treatment, PROFILE)
     assert pair.classification == CLASS_REAL
+
+
+
+def test_regex_baseline_never_promotes_an_anonymous_treatment() -> None:
+    profile = make_profile(normalization={"baseline_regex": r"^BE$"})
+    points = [(0, 1), (1, 2), (2, 3)]
+    control = series("control", points, object_name="BE")
+    anonymous = series("anonymous", points)
+    unnamed = series("unnamed", points, series_label="(unnamed)")
+    for treatment in (anonymous, unnamed):
+        result = role_resolver(panel(control, treatment), control, treatment, profile)
+        assert result.control_basis == "HEAD_TO_HEAD_CONTRAST"
+        assert result.control is None
+        assert result.treatment is None
+
+    named = series("named", points, object_name="modified")
+    valid_result = role_resolver(panel(control, named), control, named, profile)
+    assert valid_result.control_basis == "CONTROL_REGEX_MATCHED"
+    assert valid_result.control is control
+    assert valid_result.treatment is named
+
+
+def test_dose_response_group_requires_configured_numeric_slot() -> None:
+    profile = make_profile(contrast={
+        "dose_response_slots": ["load"],
+        "dose_response_excluded_slots": ["cycle_count"],
+    })
+    points = [(0, 1), (1, 2), (2, 3)]
+    first = series("s1", points, load=1.0)
+    second = series("s2", points, load=2.0)
+    third = series("s3", points, load=3.0)
+    result = role_resolver(panel(first, second, third), first, second, profile)
+    assert result.control_basis == "DOSE_RESPONSE_GROUP"
+    assert result.gradient_slot == "load"
+
+
+def test_cycle_count_is_excluded_from_dose_response_groups() -> None:
+    profile = make_profile(contrast={
+        "dose_response_slots": ["cycle_count"],
+        "dose_response_excluded_slots": ["cycle_count"],
+    })
+    points = [(0, 1), (1, 2), (2, 3)]
+    items = [
+        series(
+            f"s{index}", points,
+            extra_slots={
+                "cycle_count": ConditionSlot(
+                    slot="cycle_count", status="REPORTED", value=index,
+                    unit="cycle", source_level="SERIES",
+                )
+            },
+        )
+        for index in (1, 2, 3)
+    ]
+    result = role_resolver(panel(*items), items[0], items[1], profile)
+    assert result.control_basis == "HEAD_TO_HEAD_CONTRAST"
+
+
+def test_axis_range_derived_slots_are_excluded_from_dose_response_groups() -> None:
+    profile = make_profile(contrast={
+        "dose_response_slots": ["load"],
+        "dose_response_excluded_slots": [],
+    })
+    points = [(0, 1), (1, 2), (2, 3)]
+    items = [
+        series(
+            f"s{index}", points,
+            extra_slots={
+                "load": ConditionSlot(
+                    slot="load", status="REPORTED", value=index,
+                    unit="u", source_level="SERIES",
+                    extraction_method="AXIS_RANGE_DERIVED",
+                )
+            },
+        )
+        for index in (1, 2, 3)
+    ]
+    result = role_resolver(panel(*items), items[0], items[1], profile)
+    assert result.control_basis == "HEAD_TO_HEAD_CONTRAST"

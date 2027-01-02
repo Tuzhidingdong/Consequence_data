@@ -228,4 +228,4 @@ def test_new_annotation_labels_are_rejected_and_never_become_control_pairs(label
 
 
 def test_package_version_is_current() -> None:
-    assert __version__ == "1.0.7"
+    assert __version__ == "1.0.8"

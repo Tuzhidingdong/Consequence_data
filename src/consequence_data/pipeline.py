@@ -75,12 +75,16 @@ class RunResult:
     cached_summary: dict[str, Any] | None = None
     reused_output_artifacts: dict[str, dict[str, Any]] | None = None
     dangling_series_references: tuple[dict[str, Any], ...] = ()
+    upstream_quarantined_series: int = 0
     contrast_diagnostics: dict[str, int] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         if self.cached_summary is not None:
             summary = dict(self.cached_summary)
             summary["duration_s"] = round(self.duration_s, 3)
+            summary["upstream_quarantined_series"] = int(
+                summary.get("upstream_quarantined_series", self.upstream_quarantined_series)
+            )
             summary["reused_outputs"] = self.reused_outputs
             return summary
         return {
@@ -92,6 +96,7 @@ class RunResult:
             "outcome_values": len(self.outcomes),
             "within_panel_records": len(self.within_panel_contrasts),
             "dangling_series_references": len(self.dangling_series_references),
+            "upstream_quarantined_series": self.upstream_quarantined_series,
             "contrast_diagnostics": dict(self.contrast_diagnostics),
             "input_bytes": self.corpus.total_bytes,
             "duration_s": round(self.duration_s, 3),
@@ -274,14 +279,6 @@ def _process_bundle(
         panel_keys[index]: _quarantined_series_ids(panel)
         for index, panel in enumerate(bundle.panels)
     }
-    for index, panel in enumerate(bundle.panels):
-        for series_id in sorted(quarantined_by_key[panel_keys[index]]):
-            _record_missing_reference(
-                admissions, source, panel, panel_keys[index], series_id,
-                "series is quarantined by upstream bounds validation",
-                dangling_series_references,
-            )
-
     eligible: dict[str, set[str]] = defaultdict(set)
     for admission in admissions:
         if admission.grade is not AdmissionGrade.REJECTED and admission.route == ROUTE_XY:
@@ -804,6 +801,7 @@ def run(
                 grade_counts=dict(cached_summary.get("grades", {})),
                 route_counts=dict(cached_summary.get("routes", {})),
                 contrast_counts=dict(cached_summary.get("contrasts", {})),
+                upstream_quarantined_series=int(cached_summary.get("upstream_quarantined_series", 0)),
                 reused_outputs=True,
                 cached_summary=cached_summary,
                 reused_output_artifacts=artifacts,
@@ -999,6 +997,11 @@ def run(
     grade_counts = Counter(admission.grade.value for admission in admissions)
     route_counts = Counter(admission.route for admission in admissions)
     contrast_counts = Counter(item.classification for item in contrasts)
+    upstream_quarantined_series = sum(
+        len(_quarantined_series_ids(panel))
+        for bundle in processed_bundles
+        for panel in bundle.panels
+    )
     corpus = LoadedCorpus(
         bundles=processed_bundles,
         sources=ordered_sources,
@@ -1020,6 +1023,7 @@ def run(
         route_counts=dict(sorted(route_counts.items())),
         contrast_counts=dict(sorted(contrast_counts.items())),
         dangling_series_references=tuple(dangling_series_references),
+        upstream_quarantined_series=upstream_quarantined_series,
         contrast_diagnostics=dict(sorted(contrast_diagnostics.items())),
     )
     if manifest_path is not None and manifest_path.is_file():

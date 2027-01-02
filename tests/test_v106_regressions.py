@@ -142,4 +142,4 @@ def test_contradiction_directions_ignore_missing_values_and_select_negative_majo
 
 
 def test_package_version_is_current() -> None:
-    assert __version__ == "1.0.7"
+    assert __version__ == "1.0.8"

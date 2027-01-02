@@ -47,6 +47,7 @@ class ConditionSlot(SchemaModel):
     unit: str | None = None
     source_level: str | None = None
     source_span: SourceSpan | None = None
+    extraction_method: str | None = None
 
     @field_validator("value", mode="before")
     @classmethod
