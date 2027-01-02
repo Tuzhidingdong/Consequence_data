@@ -112,7 +112,7 @@ def make_profile(**overrides) -> Profile:
             "default": {"min": -100.0, "max": 100.0, "severity": "FLAG"},
             "by_unit": {"%": {"min": 0.0, "max": 105.0, "severity": "FLAG"}},
         },
-        "identity": {"placeholder_tokens": ["placeholder", "unassigned"]},
+        "identity": {"placeholder_tokens": ["placeholder", "unassigned", "unnamed"]},
         "overbinding": {
             "broad_scopes": ["PAPER", "FIGURE"],
             "max_fanout": 2,
