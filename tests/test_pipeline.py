@@ -160,7 +160,7 @@ def test_grouped_time_duration_labels_are_not_rejected_as_annotations(tmp_path: 
         }],
     )
     profile = make_profile(non_identity_label_patterns=[
-        r"(?i)^\\s*\\d+(?:\\.\\d+)?\\s*(?:min|sec|s|h|hr|hrs)\\s*$"
+        r"(?i)^\s*\d+(?:\.\d+)?\s*(?:min|sec|s|h|hr|hrs)\s*$"
     ])
     result = run(corpus, profile)
     assert len(result.admissions) == 3
@@ -192,7 +192,7 @@ def test_single_duration_annotation_remains_non_identity(tmp_path: Path) -> None
         }],
     )
     profile = make_profile(non_identity_label_patterns=[
-        r"(?i)^\\s*\\d+(?:\\.\\d+)?\\s*(?:min|sec|s|h|hr|hrs)\\s*$"
+        r"(?i)^\s*\d+(?:\.\d+)?\s*(?:min|sec|s|h|hr|hrs)\s*$"
     ])
     result = run(corpus, profile)
     assert any(
