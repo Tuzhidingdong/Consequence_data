@@ -7,7 +7,7 @@ bundle_glob: causal_ready_bundle.json
 series_min_points: 2
 
 identity:
-  placeholder_tokens: [unassigned, unknown, placeholder, marker-overlap, auto_chromatic, auto-chromatic]
+  placeholder_tokens: [unassigned, unknown, unnamed, placeholder, marker-overlap, auto_chromatic, auto-chromatic]
 
 non_identity_label_patterns:
   - '(?i)\bave(?:rage)?\.?\s*(?:ce\s*)?[:=]\s*\d+(?:\.\d+)?\s*%'
