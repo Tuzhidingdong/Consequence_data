@@ -64,6 +64,8 @@ class ContrastPolicy(ProfileModel):
     tolerance: float = 0.02
     pseudo_overlap: float = 0.98
     max_pairs_per_panel: int = 100
+    dose_response_slots: list[str] = Field(default_factory=list)
+    dose_response_excluded_slots: list[str] = Field(default_factory=list)
 
 
 class OutcomeMetric(ProfileModel):
