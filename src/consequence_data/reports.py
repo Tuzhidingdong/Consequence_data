@@ -153,6 +153,7 @@ def write_audit_report(result: RunResult, path: Path) -> None:
         f"- Panels: {sum(bundle.panel_count for bundle in result.bundles)}",
         f"- Series: {len(result.admissions)}",
         f"- Dangling series references: {len(result.dangling_series_references)}",
+        f"- Upstream quarantined series: {result.upstream_quarantined_series}",
         f"- Points: {result.points_processed}",
         f"- Outcome values: {len(result.outcomes)}",
         f"- Signed within-panel records: {len(result.within_panel_contrasts)}",
