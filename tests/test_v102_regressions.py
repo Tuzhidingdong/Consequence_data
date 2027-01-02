@@ -161,7 +161,7 @@ def test_marker_placeholders_and_short_xy_curves_are_rejected_without_outcomes(t
     assert not result.outcomes
 
 
-def test_dangling_series_references_do_not_inflate_series_rows_or_counts(tmp_path: Path) -> None:
+def test_upstream_quarantines_do_not_inflate_dangling_series_references(tmp_path: Path) -> None:
     root = tmp_path / "bundles"
     write_bundle(
         root,
@@ -183,8 +183,8 @@ def test_dangling_series_references_do_not_inflate_series_rows_or_counts(tmp_pat
     result = run(root, make_profile())
 
     assert len(result.admissions) == 1
-    assert len(result.dangling_series_references) == 1
-    assert result.dangling_series_references[0]["series_id"] == "missing-series"
+    assert len(result.dangling_series_references) == 0
+    assert result.upstream_quarantined_series == 1
 
     csv_path = tmp_path / "deterministic_outcomes.csv"
     audit_path = tmp_path / "ingestion_audit_report.md"
@@ -193,7 +193,8 @@ def test_dangling_series_references_do_not_inflate_series_rows_or_counts(tmp_pat
     with csv_path.open("r", encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
     assert sum(row["record_type"] == "SERIES" for row in rows) == 1
-    assert sum(row["record_type"] == "DANGLING_REFERENCE" for row in rows) == 1
+    assert sum(row["record_type"] == "DANGLING_REFERENCE" for row in rows) == 0
     audit = audit_path.read_text(encoding="utf-8")
-    assert "Dangling series references" in audit
-    assert "missing-series" in audit
+    assert "- Dangling series references: 0" in audit
+    assert "- Upstream quarantined series: 1" in audit
+    assert "missing-series" not in audit
