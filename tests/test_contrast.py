@@ -168,10 +168,12 @@ def test_regex_baseline_never_promotes_an_anonymous_treatment() -> None:
     points = [(0, 1), (1, 2), (2, 3)]
     control = series("control", points, object_name="BE")
     anonymous = series("anonymous", points)
-    result = role_resolver(panel(control, anonymous), control, anonymous, profile)
-    assert result.control_basis == "HEAD_TO_HEAD_CONTRAST"
-    assert result.control is None
-    assert result.treatment is None
+    unnamed = series("unnamed", points, series_label="(unnamed)")
+    for treatment in (anonymous, unnamed):
+        result = role_resolver(panel(control, treatment), control, treatment, profile)
+        assert result.control_basis == "HEAD_TO_HEAD_CONTRAST"
+        assert result.control is None
+        assert result.treatment is None
 
     named = series("named", points, object_name="modified")
     valid_result = role_resolver(panel(control, named), control, named, profile)
