@@ -124,6 +124,8 @@ def make_profile(**overrides) -> Profile:
             "tolerance": 0.02,
             "pseudo_overlap": 0.98,
             "max_pairs_per_panel": 10,
+            "dose_response_slots": ["load"],
+            "dose_response_excluded_slots": ["cycle_count"],
         },
     }
     payload.update(overrides)
